@@ -133,6 +133,8 @@ model Event {
   status      EventStatus   @default(DRAFT)
   /// The most tickets one person can have for this event
   ticketLimit Int           @default(5)
+  /// The key of the poster in file storage. The image itself is not in the database.
+  posterPath  String?
   createdAt   DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
 

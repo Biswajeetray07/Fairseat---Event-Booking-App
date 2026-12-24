@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { POSTER_TYPES } from "./events.poster.js";
 
 export const MAX_SEATS_PER_EVENT = 5000;
 
@@ -84,6 +85,19 @@ export type CreateEventInput = z.infer<typeof createEventSchema>;
 export const updateEventSchema = createEventSchema.partial();
 
 export type UpdateEventInput = z.infer<typeof updateEventSchema>;
+
+export const posterUploadSchema = z.object({
+  contentType: z.enum(POSTER_TYPES, "Posters must be JPEG, PNG or WebP images"),
+});
+
+export type PosterUploadInput = z.infer<typeof posterUploadSchema>;
+
+export const setPosterSchema = z.object({
+  /** The key that came with the upload link. */
+  key: z.string().min(1).max(200),
+});
+
+export type SetPosterInput = z.infer<typeof setPosterSchema>;
 
 export const listEventsQuerySchema = z.object({
   /** The nextCursor of the previous page. */

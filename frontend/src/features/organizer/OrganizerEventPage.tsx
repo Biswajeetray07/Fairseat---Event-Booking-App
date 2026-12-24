@@ -13,6 +13,7 @@ import { usePublishEvent } from "./organizer.hooks";
 import type { OwnEventDetail } from "./organizer.types";
 import { OrganizerPageFrame } from "./OrganizerPageFrame";
 import { OwnEventLoader } from "./OwnEventLoader";
+import { PosterEditor } from "./PosterEditor";
 
 /** A draft's own actions: change it, or make it public after a second look. */
 function DraftActions({ event }: { event: OwnEventDetail }) {
@@ -101,6 +102,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
             </ButtonLink>
           </div>
           <EventSales eventId={event.id} />
+          <PosterEditor event={event} />
         </>
       ) : (
         <>
@@ -126,6 +128,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
               ))}
             </ul>
           </section>
+          <PosterEditor event={event} />
         </>
       )}
     </>

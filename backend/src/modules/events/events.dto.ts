@@ -1,3 +1,4 @@
+import { posterUrl } from "./events.poster.js";
 import type { EventDetailRecord, EventSummaryRecord, TierSales } from "./events.repository.js";
 
 /** An event in a list. Prices are in the smallest unit of the currency (paise for INR). */
@@ -12,6 +13,8 @@ export interface EventSummaryDTO {
   status: string;
   startingPrice: number;
   currency: string;
+  /** Where to load the poster from. Null if the event has none. */
+  posterUrl: string | null;
 }
 
 export interface EventDetailDTO extends EventSummaryDTO {
@@ -27,6 +30,16 @@ export interface EventPageDTO {
   nextCursor: string | null;
 }
 
+/** What the web app needs to upload a poster straight to file storage. */
+export interface PosterUploadDTO {
+  /** Send the file here with PUT, and with the same Content-Type that was asked for. */
+  uploadUrl: string;
+  /** Send this back afterwards, so the poster can be checked and attached to the event. */
+  key: string;
+  expiresInSeconds: number;
+  maxBytes: number;
+}
+
 export function toEventSummaryDTO(event: EventSummaryRecord): EventSummaryDTO {
   const [cheapest] = event.priceTiers;
   return {
@@ -40,6 +53,7 @@ export function toEventSummaryDTO(event: EventSummaryRecord): EventSummaryDTO {
     status: event.status,
     startingPrice: cheapest.price,
     currency: cheapest.currency,
+    posterUrl: posterUrl(event.posterPath),
   };
 }
 

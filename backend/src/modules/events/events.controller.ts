@@ -1,9 +1,15 @@
 import type { Request, Response } from "express";
 import { sendSuccess } from "../../lib/response.js";
 import { currentUser } from "../../middleware/authenticate.js";
-import type { EventDetailDTO, EventPageDTO, EventStatsDTO, EventSummaryDTO } from "./events.dto.js";
+import type {
+  EventDetailDTO,
+  EventPageDTO,
+  EventStatsDTO,
+  EventSummaryDTO,
+  PosterUploadDTO,
+} from "./events.dto.js";
 import { eventsService } from "./events.service.js";
-import type { ListEventsQuery } from "./events.validator.js";
+import type { ListEventsQuery, PosterUploadInput, SetPosterInput } from "./events.validator.js";
 
 type EventRequest = Request<{ id: string }>;
 
@@ -46,6 +52,30 @@ export class EventsController {
   /** PATCH /api/organizer/events/:id */
   update = async (req: EventRequest, res: Response): Promise<void> => {
     const event = await eventsService.update(req.params.id, currentUser(req).id, req.body);
+    sendSuccess<EventDetailDTO>(res, event);
+  };
+
+  /** POST /api/organizer/events/:id/poster/upload */
+  startPosterUpload = async (req: EventRequest, res: Response): Promise<void> => {
+    const { contentType } = req.body as PosterUploadInput;
+    const upload = await eventsService.startPosterUpload(
+      req.params.id,
+      currentUser(req).id,
+      contentType,
+    );
+    sendSuccess<PosterUploadDTO>(res, upload, 201);
+  };
+
+  /** PUT /api/organizer/events/:id/poster */
+  setPoster = async (req: EventRequest, res: Response): Promise<void> => {
+    const { key } = req.body as SetPosterInput;
+    const event = await eventsService.setPoster(req.params.id, currentUser(req).id, key);
+    sendSuccess<EventDetailDTO>(res, event);
+  };
+
+  /** DELETE /api/organizer/events/:id/poster */
+  removePoster = async (req: EventRequest, res: Response): Promise<void> => {
+    const event = await eventsService.removePoster(req.params.id, currentUser(req).id);
     sendSuccess<EventDetailDTO>(res, event);
   };
 

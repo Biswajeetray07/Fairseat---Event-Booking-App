@@ -1,4 +1,4 @@
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import type { EventInput, EventStats, OwnEvent, OwnEventDetail } from "./organizer.types";
 
 const path = (id: string) => `/api/organizer/events/${encodeURIComponent(id)}`;
@@ -29,4 +29,43 @@ export function updateEvent(id: string, input: EventInput): Promise<OwnEventDeta
 /** Makes the event public. It cannot be changed afterwards. */
 export function publishEvent(id: string): Promise<OwnEventDetail> {
   return api(`${path(id)}/publish`, { method: "POST", auth: true });
+}
+
+interface PosterUpload {
+  /** A link that accepts this one file for a few minutes. */
+  uploadUrl: string;
+  key: string;
+}
+
+/**
+ * Sends a poster in three steps: ask the API for an upload link, send the file straight to
+ * file storage, then tell the API to check the file and attach it to the event.
+ */
+export async function uploadPoster(id: string, file: File): Promise<OwnEventDetail> {
+  const upload = await api<PosterUpload>(`${path(id)}/poster/upload`, {
+    method: "POST",
+    body: { contentType: file.type },
+    auth: true,
+  });
+
+  let stored: Response;
+  try {
+    stored = await fetch(upload.uploadUrl, {
+      method: "PUT",
+      // Must be the type the link was made for, or storage refuses the file
+      headers: { "Content-Type": file.type },
+      body: file,
+    });
+  } catch {
+    throw new ApiError("The picture could not be sent. Check your connection and try again.", 0);
+  }
+  if (!stored.ok) {
+    throw new ApiError("File storage did not accept the picture. Please try again.", stored.status);
+  }
+
+  return api(`${path(id)}/poster`, { method: "PUT", body: { key: upload.key }, auth: true });
+}
+
+export function removePoster(id: string): Promise<OwnEventDetail> {
+  return api(`${path(id)}/poster`, { method: "DELETE", auth: true });
 }

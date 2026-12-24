@@ -18,6 +18,15 @@ export function EventRow({ event, now }: EventRowProps) {
 
   return (
     <article className="relative flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:bg-surface-subtle has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-accent sm:flex-row sm:items-center sm:gap-6 sm:p-6">
+      {event.posterUrl && (
+        // The title next to it says the same, so screen readers can skip the picture
+        <img
+          src={event.posterUrl}
+          alt=""
+          loading="lazy"
+          className="aspect-video w-full shrink-0 rounded-xl object-cover sm:h-16 sm:w-28"
+        />
+      )}
       <div className="flex size-16 shrink-0 flex-col items-center justify-center rounded-xl bg-surface-muted">
         <span className="caption-3 text-ink-tertiary uppercase">{month}</span>
         <span className="heading-5 tabular-nums">{day}</span>

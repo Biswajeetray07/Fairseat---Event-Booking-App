@@ -8,3 +8,19 @@ services:
     ports:
       - '127.0.0.1:1025:1025'
       - '127.0.0.1:8025:8025'
+
+  # Keeps uploaded files, such as event posters. It speaks the same language as Amazon S3.
+  # The key below only works for this local copy. Run "npm run storage:setup" once after
+  # starting it for the first time.
+  storage:
+    image: chrislusf/seaweedfs:latest
+    environment:
+      AWS_ACCESS_KEY_ID: fairseat
+      AWS_SECRET_ACCESS_KEY: fairseat-local-only
+    ports:
+      - '127.0.0.1:8333:8333'
+    volumes:
+      - storage-data:/data
+
+volumes:
+  storage-data:

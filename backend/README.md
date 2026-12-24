@@ -4,12 +4,13 @@ An Express API written in TypeScript, with PostgreSQL through Prisma.
 
 ## Set up
 
-You need Node.js 24 or later, a [Neon](https://neon.tech) database, and Docker for the test inbox.
+You need Node.js 24 or later, a [Neon](https://neon.tech) database, and Docker for the test inbox and file storage.
 
 ```sh
 npm install
 cp .env.example .env     # then set DATABASE_URL and the five "change-me" secrets
-npm run mail:up
+npm run services:up      # test inbox and file storage, in Docker
+npm run storage:setup    # once: creates the bucket for posters
 npm run db:migrate
 npm run db:seed          # optional: demo accounts and events
 npm run dev
@@ -28,7 +29,8 @@ Create each secret with `node -e "console.log(crypto.randomBytes(32).toString('h
 |---|---|
 | `npm run dev` | Starts the API and reloads on changes |
 | `npm run pay` | Starts the fake payment provider. Needed to pay for a booking. |
-| `npm run mail:up` / `npm run mail:down` | Starts or stops the test inbox |
+| `npm run services:up` / `npm run services:down` | Starts or stops the test inbox and file storage |
+| `npm run storage:setup` | Creates the bucket for posters, and lets browsers upload to it and everyone read from it. Needed once. |
 | `npm run db:migrate` | Creates and applies a migration after `schema.prisma` changes |
 | `npm run db:seed` | Creates demo accounts and three events, and prints the sign-in details. Running it again replaces those events. |
 | `npm run check` | Runs lint, type checks and tests. Needs the database. |
@@ -101,6 +103,9 @@ Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The 
 | `POST /api/organizer/events` | Organizer | Creates a draft with all its seats |
 | `PATCH /api/organizer/events/:id` | Organizer | Changes a draft. A new `layout` replaces every seat. |
 | `POST /api/organizer/events/:id/publish` | Organizer | Makes the event public. It cannot be changed afterwards. |
+| `POST /api/organizer/events/:id/poster/upload` | Organizer | Returns a link for uploading a poster: `{ "contentType": "image/jpeg" }` |
+| `PUT /api/organizer/events/:id/poster` | Organizer | Checks the uploaded file and makes it the poster: `{ "key": "..." }` |
+| `DELETE /api/organizer/events/:id/poster` | Organizer | Removes the poster |
 
 The organizer describes blocks of seats, and the server creates each seat (5,000 at most). Prices are in paise, so `150000` is ₹1,500.
 
@@ -124,6 +129,24 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
   }
 }
 ```
+
+### Posters
+
+Images do not pass through the API, and they are not stored in the database:
+
+1. The organizer asks for an upload link. It is a presigned URL that works for 5 minutes, for one file of one type (JPEG, PNG or WebP).
+2. The browser sends the file straight to file storage with `PUT`.
+3. The organizer tells the API the upload is done. The API then checks what storage really received: at most 5 MB, and an image of the promised type, judged by its first bytes and not by its name. A file that fails is deleted.
+4. The API copies the file from the private `uploads/` folder to the public `events/` folder, and checks the copy as well. The upload link still works for a few minutes, but it can never reach the copy, so nobody can swap a poster after it was checked.
+
+The event only stores the file's key. `posterUrl` in the answers is `STORAGE_PUBLIC_URL` plus that key, so a CDN can be put in front of storage without changing any code. A poster can still change after the event is published, because it affects neither seats nor prices.
+
+| Error code | Status | Meaning |
+|---|---|---|
+| `POSTER_MISSING` | 422 | No file has arrived at the upload link yet |
+| `POSTER_TOO_LARGE` | 422 | The file is over 5 MB |
+| `POSTER_INVALID` | 422 | The file is not an image of the type that was promised |
+| `STORAGE_UNAVAILABLE` | 503 | File storage is not answering. Safe to try again. |
 
 ## Booking endpoints
 

@@ -2,6 +2,7 @@ import { ArrowLeftIcon, CalendarBlankIcon, MapPinIcon, TicketIcon } from "@phosp
 import { Badge } from "../../components/ui/Badge";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { TextLink } from "../../components/ui/TextLink";
+import { cn } from "../../lib/cn";
 import { formatDateTime, formatMoney } from "../../lib/format";
 import { EVENT_CATEGORIES } from "./event-categories";
 import type { EventDetail } from "./events.types";
@@ -19,29 +20,43 @@ export function EventDetails({ event, sale }: { event: EventDetail; sale: SaleSt
         All events
       </TextLink>
 
-      <div className="flex max-w-3xl flex-col gap-4">
-        <div className="flex">
-          <Badge>
-            <CategoryIcon size={12} aria-hidden="true" />
-            {label}
-          </Badge>
+      <div className="grid items-start gap-6 lg:grid-cols-12">
+        <div
+          className={cn(
+            "flex flex-col gap-4",
+            event.posterUrl ? "lg:col-span-7" : "max-w-3xl lg:col-span-12",
+          )}
+        >
+          <div className="flex">
+            <Badge>
+              <CategoryIcon size={12} aria-hidden="true" />
+              {label}
+            </Badge>
+          </div>
+          <h1 className="heading-4 md:heading-3">{event.title}</h1>
+          <ul className="body-3 flex flex-col gap-x-6 gap-y-2 text-ink-secondary md:flex-row md:flex-wrap">
+            <li className="flex items-center gap-2">
+              <CalendarBlankIcon size={20} className="shrink-0" aria-hidden="true" />
+              {formatDateTime(event.startsAt)}
+            </li>
+            <li className="flex items-center gap-2">
+              <MapPinIcon size={20} className="shrink-0" aria-hidden="true" />
+              {event.venue}, {event.city}
+            </li>
+            <li className="flex items-center gap-2">
+              <TicketIcon size={20} className="shrink-0" aria-hidden="true" />
+              Up to {event.ticketLimit} tickets per person
+            </li>
+          </ul>
+          {event.description && <p className="body-3 text-ink-secondary">{event.description}</p>}
         </div>
-        <h1 className="heading-4 md:heading-3">{event.title}</h1>
-        <ul className="body-3 flex flex-col gap-x-6 gap-y-2 text-ink-secondary md:flex-row md:flex-wrap">
-          <li className="flex items-center gap-2">
-            <CalendarBlankIcon size={20} className="shrink-0" aria-hidden="true" />
-            {formatDateTime(event.startsAt)}
-          </li>
-          <li className="flex items-center gap-2">
-            <MapPinIcon size={20} className="shrink-0" aria-hidden="true" />
-            {event.venue}, {event.city}
-          </li>
-          <li className="flex items-center gap-2">
-            <TicketIcon size={20} className="shrink-0" aria-hidden="true" />
-            Up to {event.ticketLimit} tickets per person
-          </li>
-        </ul>
-        {event.description && <p className="body-3 text-ink-secondary">{event.description}</p>}
+        {event.posterUrl && (
+          <img
+            src={event.posterUrl}
+            alt={`Poster of ${event.title}`}
+            className="aspect-video w-full rounded-2xl border border-line object-cover lg:col-span-5"
+          />
+        )}
       </div>
 
       <ul aria-label="Prices" className="flex flex-wrap gap-2">

@@ -3,7 +3,13 @@ import { authenticate } from "../../middleware/authenticate.js";
 import { requireRole } from "../../middleware/require-role.js";
 import { validate, validateQuery } from "../../middleware/validate.middleware.js";
 import { eventsController } from "./events.controller.js";
-import { createEventSchema, listEventsQuerySchema, updateEventSchema } from "./events.validator.js";
+import {
+  createEventSchema,
+  listEventsQuerySchema,
+  posterUploadSchema,
+  setPosterSchema,
+  updateEventSchema,
+} from "./events.validator.js";
 
 /** /api/events: open to everyone, published events only. */
 export const eventsRouter = Router();
@@ -22,3 +28,10 @@ organizerEventsRouter.get("/:id", eventsController.getOwn);
 organizerEventsRouter.get("/:id/stats", eventsController.getStats);
 organizerEventsRouter.patch("/:id", validate(updateEventSchema), eventsController.update);
 organizerEventsRouter.post("/:id/publish", eventsController.publish);
+organizerEventsRouter.post(
+  "/:id/poster/upload",
+  validate(posterUploadSchema),
+  eventsController.startPosterUpload,
+);
+organizerEventsRouter.put("/:id/poster", validate(setPosterSchema), eventsController.setPoster);
+organizerEventsRouter.delete("/:id/poster", eventsController.removePoster);

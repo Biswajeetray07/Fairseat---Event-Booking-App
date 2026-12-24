@@ -1,4 +1,11 @@
-import { BadRequestError, ConflictError, NotFoundError } from "../../errors/app.error.js";
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+  UnprocessableError,
+} from "../../errors/app.error.js";
+import { logger } from "../../lib/logger.js";
+import { objectStorage } from "../../service/storage/storage.service.js";
 import {
   toEventDetailDTO,
   toEventStatsDTO,
@@ -7,7 +14,18 @@ import {
   type EventPageDTO,
   type EventStatsDTO,
   type EventSummaryDTO,
+  type PosterUploadDTO,
 } from "./events.dto.js";
+import {
+  detectImageType,
+  MAX_POSTER_BYTES,
+  newPosterKey,
+  newUploadKey,
+  SIGNATURE_BYTES,
+  typeOfUploadKey,
+  UPLOAD_LINK_SECONDS,
+  type PosterType,
+} from "./events.poster.js";
 import { eventsRepository, type EventDetailRecord } from "./events.repository.js";
 import type { CreateEventInput, ListEventsQuery, UpdateEventInput } from "./events.validator.js";
 
@@ -86,6 +104,88 @@ export class EventsService {
     // It was published after the check above
     if (!updated) throw alreadyPublishedError();
     return toEventDetailDTO(updated);
+  }
+
+  // ─── Posters ───────────────────────────────────────────────────────────────
+  // A poster does not affect seats or prices, so it can change after the event is published.
+
+  /** Step 1: gives the organizer a link to upload one image straight to file storage. */
+  async startPosterUpload(
+    id: string,
+    organizerId: string,
+    contentType: PosterType,
+  ): Promise<PosterUploadDTO> {
+    await this.findOwned(id, organizerId);
+
+    const key = newUploadKey(id, contentType);
+    return {
+      uploadUrl: await objectStorage.createUploadUrl(key, contentType, UPLOAD_LINK_SECONDS),
+      key,
+      expiresInSeconds: UPLOAD_LINK_SECONDS,
+      maxBytes: MAX_POSTER_BYTES,
+    };
+  }
+
+  /**
+   * Step 2: checks the uploaded file and makes a copy of it the event's poster.
+   *
+   * The upload link keeps working for a few minutes, so the uploaded file can still be swapped
+   * for another one, even while we are looking at it. No link can reach the copy, so the check
+   * of the copy is the one that counts.
+   */
+  async setPoster(id: string, organizerId: string, uploadKey: string): Promise<EventDetailDTO> {
+    const event = await this.findOwned(id, organizerId);
+
+    const type = typeOfUploadKey(id, uploadKey);
+    if (!type) throw fieldError("key", "This is not an upload for this event");
+
+    // Refuses most wrong files before anything is copied
+    await this.checkImage(uploadKey, type);
+    const posterPath = newPosterKey(id, type);
+    await objectStorage.copy(uploadKey, posterPath);
+    await this.checkImage(posterPath, type);
+
+    await eventsRepository.setPoster(id, posterPath);
+    await this.deleteUnusedFile(uploadKey);
+    await this.deleteUnusedFile(event.posterPath);
+    return this.getOwn(id, organizerId);
+  }
+
+  async removePoster(id: string, organizerId: string): Promise<EventDetailDTO> {
+    const event = await this.findOwned(id, organizerId);
+    await eventsRepository.setPoster(id, null);
+    await this.deleteUnusedFile(event.posterPath);
+    return this.getOwn(id, organizerId);
+  }
+
+  /** Judges a file by what storage really has, not by its name. Deletes it if it is refused. */
+  private async checkImage(key: string, type: PosterType): Promise<void> {
+    const file = await objectStorage.inspect(key, SIGNATURE_BYTES);
+    if (!file) {
+      throw new UnprocessableError("The poster has not been uploaded yet", {
+        code: "POSTER_MISSING",
+      });
+    }
+    if (file.size > MAX_POSTER_BYTES) {
+      await this.deleteUnusedFile(key);
+      throw new UnprocessableError("A poster can be at most 5 MB", { code: "POSTER_TOO_LARGE" });
+    }
+    if (detectImageType(file.firstBytes) !== type) {
+      await this.deleteUnusedFile(key);
+      throw new UnprocessableError("This file is not the kind of image it claims to be", {
+        code: "POSTER_INVALID",
+      });
+    }
+  }
+
+  /** Nothing points at the file any more, so one that stays behind is only wasted space. */
+  private async deleteUnusedFile(key: string | null): Promise<void> {
+    if (key === null) return;
+    try {
+      await objectStorage.delete(key);
+    } catch (err) {
+      logger.warn({ err, key }, "Could not delete an unused file");
+    }
   }
 
   /** Publishing twice is fine: the second time changes nothing. */

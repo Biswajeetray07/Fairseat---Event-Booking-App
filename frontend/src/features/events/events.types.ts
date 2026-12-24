@@ -14,6 +14,8 @@ export interface EventSummary {
   /** The cheapest seat, in the smallest unit of the currency (paise for INR). */
   startingPrice: number;
   currency: string;
+  /** Where to load the poster from. Null if the event has none. */
+  posterUrl: string | null;
 }
 
 export interface PriceTier {

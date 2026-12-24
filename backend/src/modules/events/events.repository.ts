@@ -13,6 +13,7 @@ const EVENT_SUMMARY = {
   startsAt: true,
   salesOpenAt: true,
   status: true,
+  posterPath: true,
   priceTiers: {
     select: { id: true, name: true, price: true, currency: true },
     orderBy: { price: "asc" },
@@ -160,6 +161,11 @@ export class EventsRepository {
       }
       return tx.event.findUniqueOrThrow({ where: { id }, select: EVENT_DETAIL });
     }, TRANSACTION_LIMITS);
+  }
+
+  /** Null removes the poster. */
+  async setPoster(id: string, posterPath: string | null): Promise<void> {
+    await prisma.event.update({ where: { id }, data: { posterPath } });
   }
 
   /** Has no effect if the event is already published. */

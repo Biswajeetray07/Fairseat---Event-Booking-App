@@ -5,6 +5,8 @@ const secret = z.string().min(32, "must be at least 32 characters");
 const duration = z.string().regex(/^\d+[smhd]$/, "must look like 15m, 12h or 7d");
 const flag = z.enum(["true", "false"]).transform((value) => value === "true");
 
+const LOCAL_STORAGE_KEY = "fairseat";
+
 const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -35,6 +37,16 @@ const envSchema = z
     /** Both sides use it: we prove who we are, and it signs the messages it sends us. */
     FAKE_PAY_SECRET: secret,
 
+    /** File storage that speaks Amazon S3's language. Locally: "npm run services:up". */
+    STORAGE_ENDPOINT: z.url().default("http://localhost:8333"),
+    STORAGE_REGION: z.string().default("us-east-1"),
+    STORAGE_BUCKET: z.string().default("fairseat-posters"),
+    /** The defaults match docker-compose.yml and are refused in production. */
+    STORAGE_ACCESS_KEY: z.string().default(LOCAL_STORAGE_KEY),
+    STORAGE_SECRET_KEY: z.string().default("fairseat-local-only"),
+    /** Where browsers load files from. Leave unset locally. In production, a CDN. */
+    STORAGE_PUBLIC_URL: z.url().optional(),
+
     MAIL_HOST: z.string().default("localhost"),
     MAIL_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     MAIL_SECURE: flag.default(false),
@@ -47,7 +59,15 @@ const envSchema = z
       new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.OTP_SECRET, env.TICKET_SECRET])
         .size === 4,
     "JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, OTP_SECRET and TICKET_SECRET must all be different",
-  );
+  )
+  .refine(
+    (env) => env.NODE_ENV !== "production" || env.STORAGE_ACCESS_KEY !== LOCAL_STORAGE_KEY,
+    "Set STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY in production",
+  )
+  .transform((env) => ({
+    ...env,
+    STORAGE_PUBLIC_URL: env.STORAGE_PUBLIC_URL ?? `${env.STORAGE_ENDPOINT}/${env.STORAGE_BUCKET}`,
+  }));
 
 export type Env = z.infer<typeof envSchema>;
 

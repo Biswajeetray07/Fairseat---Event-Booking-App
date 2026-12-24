@@ -5,7 +5,9 @@ import {
   fetchOwnEvent,
   fetchOwnEvents,
   publishEvent,
+  removePoster,
   updateEvent,
+  uploadPoster,
 } from "./organizer.api";
 import type { EventInput, OwnEventDetail } from "./organizer.types";
 
@@ -19,6 +21,12 @@ const STATS_REFRESH_MS = 10_000;
 function rememberEvent(queryClient: QueryClient, event: OwnEventDetail): void {
   queryClient.setQueryData(eventKey(event.id), event);
   void queryClient.invalidateQueries({ queryKey: LIST });
+}
+
+/** The same, for a change that buyers can see as well. */
+function rememberPublicChange(queryClient: QueryClient, event: OwnEventDetail): void {
+  rememberEvent(queryClient, event);
+  void queryClient.invalidateQueries({ queryKey: ["events"] });
 }
 
 export function useOwnEvents() {
@@ -62,10 +70,22 @@ export function usePublishEvent(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => publishEvent(id),
-    onSuccess: (event) => {
-      rememberEvent(queryClient, event);
-      // The public list of events has one more entry now
-      void queryClient.invalidateQueries({ queryKey: ["events"] });
-    },
+    onSuccess: (event) => rememberPublicChange(queryClient, event),
+  });
+}
+
+export function useUploadPoster(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => uploadPoster(id, file),
+    onSuccess: (event) => rememberPublicChange(queryClient, event),
+  });
+}
+
+export function useRemovePoster(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => removePoster(id),
+    onSuccess: (event) => rememberPublicChange(queryClient, event),
   });
 }
