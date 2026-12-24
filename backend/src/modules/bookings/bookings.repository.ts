@@ -1,4 +1,4 @@
-import { Prisma } from "../../generated/prisma/client.js";
+import { Prisma, type BookingStatus, type SeatStatus } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 
 const BOOKING_DETAIL = {
@@ -25,86 +25,130 @@ const BOOKING_DETAIL = {
   },
 } satisfies Prisma.BookingSelect;
 
-const REQUESTED_SEAT = {
-  id: true,
-  status: true,
-  holdExpiresAt: true,
-  tier: { select: { price: true } },
-} satisfies Prisma.SeatSelect;
-
 export type BookingRecord = Prisma.BookingGetPayload<{ select: typeof BOOKING_DETAIL }>;
-export type RequestedSeat = Prisma.SeatGetPayload<{ select: typeof REQUESTED_SEAT }>;
+
+export interface LockedSeat {
+  id: number;
+  status: SeatStatus;
+  currentBookingId: string | null;
+  holdExpiresAt: Date | null;
+  price: number;
+}
 
 interface NewHold {
   userId: string;
   eventId: string;
-  seats: RequestedSeat[];
+  seats: LockedSeat[];
   now: Date;
   expiresAt: Date;
 }
 
+type Tx = Prisma.TransactionClient;
+
 /** During a rush, transactions wait longer than Prisma's default limits allow. */
 const TRANSACTION_LIMITS = { maxWait: 10_000, timeout: 20_000 };
 
-/** Ends the claims that earlier bookings still have on these seats after their holds ran out. */
-async function releaseExpiredHolds(
-  tx: Prisma.TransactionClient,
-  seatIds: number[],
-  now: Date,
-): Promise<void> {
-  const expired = { status: "PENDING", expiresAt: { lte: now } } satisfies Prisma.BookingWhereInput;
+const FREE_SEAT = { status: "AVAILABLE", currentBookingId: null, holdExpiresAt: null } as const;
 
-  await tx.booking.updateMany({
-    where: { ...expired, seats: { some: { seatId: { in: seatIds }, active: true } } },
-    data: { status: "EXPIRED" },
-  });
-  await tx.bookingSeat.updateMany({
-    where: { seatId: { in: seatIds }, active: true, booking: { status: "EXPIRED" } },
-    data: { active: false },
-  });
-}
-
+/**
+ * Every transaction must take its locks in the same order: buyer, then seats, then bookings.
+ * Two transactions that lock the same rows in a different order can block each other forever.
+ */
 export class BookingsRepository {
-  /** Leaves out seats that do not exist or belong to another event. */
-  async findRequestedSeats(eventId: string, seatIds: number[]): Promise<RequestedSeat[]> {
-    return prisma.seat.findMany({
-      where: { eventId, id: { in: seatIds } },
-      orderBy: { id: "asc" },
-      select: REQUESTED_SEAT,
-    });
+  /** Runs every step in one transaction. An error thrown by any step undoes all of them. */
+  async transaction<T>(steps: (tx: Tx) => Promise<T>): Promise<T> {
+    return prisma.$transaction(steps, TRANSACTION_LIMITS);
+  }
+
+  // ─── Locks ─────────────────────────────────────────────────────────────────
+  // Each lock lasts until the transaction ends.
+
+  /** Makes requests from one person for one event wait for each other. */
+  async lockBuyer(tx: Tx, userId: string, eventId: string): Promise<void> {
+    const key = `booking:${userId}:${eventId}`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
   }
 
   /**
-   * Saves the booking and marks its seats as held, or does nothing at all.
-   *
-   * NAIVE: this trusts that the seats are still free, because the service checked a moment
-   * ago. It locks nothing and does not check again.
+   * Waits until nobody else is changing these seats, then returns them as they are now.
+   * Leaves out seats that do not exist or belong to another event.
    */
-  async createHold({ userId, eventId, seats, now, expiresAt }: NewHold): Promise<BookingRecord> {
-    const seatIds = seats.map((seat) => seat.id);
+  async lockSeats(tx: Tx, eventId: string, seatIds: number[]): Promise<LockedSeat[]> {
+    return tx.$queryRaw<LockedSeat[]>`
+      SELECT s.id, s.status, s."currentBookingId", s."holdExpiresAt", t.price
+      FROM seats s
+      JOIN price_tiers t ON t.id = s."tierId"
+      WHERE s."eventId" = ${eventId} AND s.id = ANY(${seatIds}::int[])
+      ORDER BY s.id
+      FOR UPDATE OF s
+    `;
+  }
 
-    return prisma.$transaction(async (tx) => {
-      // The service only passes held seats if their hold has run out
-      if (seats.some((seat) => seat.status === "HELD")) {
-        await releaseExpiredHolds(tx, seatIds, now);
-      }
+  async lockBookings(tx: Tx, ids: string[]): Promise<{ id: string; status: BookingStatus }[]> {
+    return tx.$queryRaw<{ id: string; status: BookingStatus }[]>`
+      SELECT id, status FROM bookings WHERE id = ANY(${ids}::text[]) ORDER BY id FOR UPDATE
+    `;
+  }
 
-      const booking = await tx.booking.create({
-        data: {
-          userId,
-          eventId,
-          expiresAt,
-          total: seats.reduce((sum, seat) => sum + seat.tier.price, 0),
-          seats: { create: seats.map((seat) => ({ seatId: seat.id, price: seat.tier.price })) },
-        },
-        select: BOOKING_DETAIL,
-      });
-      await tx.seat.updateMany({
-        where: { id: { in: seatIds } },
-        data: { status: "HELD", currentBookingId: booking.id, holdExpiresAt: expiresAt },
-      });
-      return booking;
-    }, TRANSACTION_LIMITS);
+  // ─── Reads ─────────────────────────────────────────────────────────────────
+
+  /** A quick look without locks, so the answer can be out of date a moment later. */
+  async findSeatsHeldByOthers(
+    tx: Tx,
+    eventId: string,
+    seatIds: number[],
+    userId: string,
+  ): Promise<number[]> {
+    const seats = await tx.$queryRaw<{ id: number }[]>`
+      SELECT s.id
+      FROM seats s
+      JOIN bookings b ON b.id = s."currentBookingId"
+      WHERE s."eventId" = ${eventId}
+        AND s.id = ANY(${seatIds}::int[])
+        AND b."userId" <> ${userId}
+        AND (s.status = 'SOLD' OR s."holdExpiresAt" > clock_timestamp())
+      ORDER BY s.id
+    `;
+    return seats.map((seat) => seat.id);
+  }
+
+  /** The real time. now() would stay at the moment the transaction started, before any waiting. */
+  async readClock(tx: Tx): Promise<Date> {
+    const [{ time }] = await tx.$queryRaw<{ time: Date }[]>`SELECT clock_timestamp() AS "time"`;
+    return time;
+  }
+
+  /** A person has at most one of these per event. Its hold may have run out. */
+  async findPending(
+    tx: Tx,
+    userId: string,
+    eventId: string,
+  ): Promise<{ id: string; seatIds: number[] } | null> {
+    const booking = await tx.booking.findFirst({
+      where: { userId, eventId, status: "PENDING" },
+      select: { id: true, seats: { select: { seatId: true } } },
+    });
+    return booking && { id: booking.id, seatIds: booking.seats.map((seat) => seat.seatId) };
+  }
+
+  async countTickets(tx: Tx, userId: string, eventId: string): Promise<number> {
+    return tx.bookingSeat.count({
+      where: { active: true, booking: { userId, eventId, status: "CONFIRMED" } },
+    });
+  }
+
+  /** When each unpaid hold since then was made, newest first. Cancelled ones count too. */
+  async findUnpaidHoldTimes(tx: Tx, userId: string, eventId: string, since: Date): Promise<Date[]> {
+    const bookings = await tx.booking.findMany({
+      where: { userId, eventId, status: { not: "CONFIRMED" }, createdAt: { gt: since } },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    });
+    return bookings.map((booking) => booking.createdAt);
+  }
+
+  async findById(tx: Tx, id: string): Promise<BookingRecord> {
+    return tx.booking.findUniqueOrThrow({ where: { id }, select: BOOKING_DETAIL });
   }
 
   /** Includes the owner in the query, so nobody can read another person's booking. */
@@ -112,16 +156,53 @@ export class BookingsRepository {
     return prisma.booking.findFirst({ where: { id, userId }, select: BOOKING_DETAIL });
   }
 
-  async cancel(id: string): Promise<void> {
-    await prisma.$transaction([
-      // Someone else may have taken a seat after the hold ran out, so only free our own
-      prisma.seat.updateMany({
-        where: { currentBookingId: id },
-        data: { status: "AVAILABLE", currentBookingId: null, holdExpiresAt: null },
-      }),
-      prisma.booking.update({ where: { id }, data: { status: "CANCELLED" } }),
-      prisma.bookingSeat.updateMany({ where: { bookingId: id }, data: { active: false } }),
-    ]);
+  // ─── Changes ───────────────────────────────────────────────────────────────
+  // The caller must already hold the locks on these seats.
+
+  /** Frees seats whose hold ran out, and ends the bookings that held them. */
+  async releaseExpired(tx: Tx, seats: LockedSeat[]): Promise<void> {
+    const seatIds = seats.map((seat) => seat.id);
+    const bookingIds = [...new Set(seats.flatMap((seat) => seat.currentBookingId ?? []))];
+
+    await this.lockBookings(tx, bookingIds);
+    await tx.booking.updateMany({
+      where: { id: { in: bookingIds }, status: "PENDING" },
+      data: { status: "EXPIRED" },
+    });
+    await tx.bookingSeat.updateMany({
+      where: { seatId: { in: seatIds }, active: true },
+      data: { active: false },
+    });
+    await tx.seat.updateMany({ where: { id: { in: seatIds } }, data: FREE_SEAT });
+  }
+
+  async createHold(
+    tx: Tx,
+    { userId, eventId, seats, now, expiresAt }: NewHold,
+  ): Promise<BookingRecord> {
+    const booking = await tx.booking.create({
+      data: {
+        userId,
+        eventId,
+        expiresAt,
+        createdAt: now,
+        total: seats.reduce((sum, seat) => sum + seat.price, 0),
+        seats: { create: seats.map((seat) => ({ seatId: seat.id, price: seat.price })) },
+      },
+      select: BOOKING_DETAIL,
+    });
+    await tx.seat.updateMany({
+      where: { id: { in: seats.map((seat) => seat.id) } },
+      data: { status: "HELD", currentBookingId: booking.id, holdExpiresAt: expiresAt },
+    });
+    return booking;
+  }
+
+  async cancel(tx: Tx, id: string): Promise<void> {
+    // Someone else may have taken a seat after the hold ran out, so only free our own
+    await tx.seat.updateMany({ where: { currentBookingId: id }, data: FREE_SEAT });
+    await tx.booking.update({ where: { id }, data: { status: "CANCELLED" } });
+    await tx.bookingSeat.updateMany({ where: { bookingId: id }, data: { active: false } });
   }
 }
 

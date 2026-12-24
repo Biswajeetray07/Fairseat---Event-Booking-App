@@ -9,6 +9,7 @@ const DATABASE_BUSY_CODES = new Set([
   "P1017", // the connection was closed
   "P2024", // no free connection in the pool
   "P2028", // a transaction could not start or finish in time
+  "P2034", // a transaction was stopped because it clashed with another one
 ]);
 
 /** Every failed response has the same shape: { success: false, error: {...} }. */

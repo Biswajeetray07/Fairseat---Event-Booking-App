@@ -21,6 +21,29 @@ const invariants: Invariant[] = [
       ORDER BY "seatId"
     `,
   },
+  {
+    rule: "Every seat and its active booking point to each other",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT s.id AS "seatId", s."currentBookingId", bs."bookingId" AS "activeBookingId"
+      FROM seats s
+      LEFT JOIN booking_seats bs ON bs."seatId" = s.id AND bs.active
+      WHERE bs."bookingId" IS DISTINCT FROM s."currentBookingId"
+      ORDER BY s.id
+    `,
+  },
+  {
+    rule: "Nobody has more tickets than the event allows",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT b."userId", b."eventId", COUNT(*)::int AS "tickets", e."ticketLimit"
+      FROM booking_seats bs
+      JOIN bookings b ON b.id = bs."bookingId"
+      JOIN events e ON e.id = b."eventId"
+      WHERE bs.active
+        AND (b.status = 'CONFIRMED' OR (b.status = 'PENDING' AND b."expiresAt" > now()))
+      GROUP BY b."userId", b."eventId", e."ticketLimit"
+      HAVING COUNT(*) > e."ticketLimit"
+    `,
+  },
 ];
 
 try {

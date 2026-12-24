@@ -20,7 +20,7 @@ export const options = {
       maxDuration: "3m",
     },
   },
-  thresholds: { got_seat: ["count==1"] },
+  thresholds: { got_seat: ["count==1"], failed: ["count==0"] },
 };
 
 export default function () {
@@ -44,6 +44,7 @@ export default function () {
 export function handleSummary({ metrics }) {
   const count = (name) => (metrics[name] ? metrics[name].values.count : 0);
   const winners = count("got_seat");
+  const passed = winners === 1 && count("failed") === 0;
   const slowest = Math.round(metrics.http_req_duration.values.max);
   const p95 = Math.round(metrics.http_req_duration.values["p(95)"]);
 
@@ -56,7 +57,7 @@ ${tokens.length} buyers wanted the same seat
   Failed another way:    ${count("failed")}
   95% answered within:   ${p95} ms (slowest: ${slowest} ms)
 
-${winners === 1 ? "PASS: one seat, one buyer" : `FAIL: one seat went to ${winners} buyers`}
+${passed ? "PASS: one buyer got the seat, everyone else got a clear answer" : `FAIL: the seat went to ${winners} buyers, and ${count("failed")} requests failed`}
 `,
   };
 }

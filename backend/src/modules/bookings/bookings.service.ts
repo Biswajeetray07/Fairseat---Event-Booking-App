@@ -2,59 +2,62 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  TooManyRequestsError,
   UnprocessableError,
 } from "../../errors/app.error.js";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { eventsRepository } from "../events/events.repository.js";
 import { currentSeatStatus } from "../seats/seats.availability.js";
-import { HOLD_DURATION_MS } from "./bookings.constants.js";
+import {
+  HOLD_DURATION_MS,
+  UNPAID_HOLD_LIMIT,
+  UNPAID_HOLD_WINDOW_MS,
+} from "./bookings.constants.js";
 import { toBookingDTO, type BookingDTO } from "./bookings.dto.js";
 import { bookingsRepository, type BookingRecord } from "./bookings.repository.js";
+
+type SaleDetails = NonNullable<Awaited<ReturnType<typeof eventsRepository.findSaleDetails>>>;
+
+interface HoldRequest {
+  userId: string;
+  eventId: string;
+  seatIds: number[];
+  ticketLimit: number;
+}
+
+function assertOnSale({ salesOpenAt, startsAt }: SaleDetails): void {
+  const now = new Date();
+  if (now < salesOpenAt) {
+    throw new ForbiddenError("Ticket sales have not opened yet", {
+      code: "SALE_NOT_OPEN",
+      details: { salesOpenAt },
+    });
+  }
+  if (now >= startsAt) {
+    throw new ForbiddenError("This event has already started", { code: "SALE_CLOSED" });
+  }
+}
+
+function assertNoneTaken(takenSeatIds: number[]): void {
+  if (takenSeatIds.length === 0) return;
+  throw new ConflictError("At least one of these seats is already taken", {
+    code: "SEAT_TAKEN",
+    details: { seatIds: takenSeatIds },
+  });
+}
 
 export class BookingsService {
   /**
    * Reserves the seats for 10 minutes. The buyer gets all of them or none.
-   *
-   * NAIVE, on purpose: it reads the seats, checks them, and then writes. Two requests can
-   * both read a seat as available before either one writes, and then both get it. This
-   * version stays in git as "naive-booking", to show the bug the safe version fixes.
+   * Asking for the same seats again returns the same booking.
    */
   async holdSeats(userId: string, eventId: string, seatIds: number[]): Promise<BookingDTO> {
     const event = await eventsRepository.findSaleDetails(eventId);
     if (!event) throw new NotFoundError("Event not found");
+    assertOnSale(event);
 
-    const now = new Date();
-    if (now < event.salesOpenAt) {
-      throw new ForbiddenError("Ticket sales have not opened yet", {
-        code: "SALE_NOT_OPEN",
-        details: { salesOpenAt: event.salesOpenAt },
-      });
-    }
-    if (now >= event.startsAt) {
-      throw new ForbiddenError("This event has already started", { code: "SALE_CLOSED" });
-    }
-    if (seatIds.length > event.ticketLimit) {
-      throw new UnprocessableError(`You can book at most ${event.ticketLimit} tickets`, {
-        code: "TICKET_LIMIT",
-        details: { ticketLimit: event.ticketLimit },
-      });
-    }
-
-    const seats = await bookingsRepository.findRequestedSeats(eventId, seatIds);
-    if (seats.length !== seatIds.length) {
-      throw new NotFoundError("This event does not have all of these seats");
-    }
-
-    const taken = seats.filter((seat) => currentSeatStatus(seat, now) !== "AVAILABLE");
-    if (taken.length > 0) {
-      throw new ConflictError("Someone else already has at least one of these seats", {
-        code: "SEAT_TAKEN",
-        details: { seatIds: taken.map((seat) => seat.id) },
-      });
-    }
-
-    // The bug lives here: other requests can pass the check above before this one writes
-    const expiresAt = new Date(now.getTime() + HOLD_DURATION_MS);
-    const booking = await bookingsRepository.createHold({ userId, eventId, seats, now, expiresAt });
+    const request = { userId, eventId, seatIds, ticketLimit: event.ticketLimit };
+    const booking = await bookingsRepository.transaction((tx) => this.lockAndHold(tx, request));
     return toBookingDTO(booking);
   }
 
@@ -64,13 +67,102 @@ export class BookingsService {
 
   /** Gives unpaid seats back early. Cancelling again changes nothing. */
   async cancel(id: string, userId: string): Promise<BookingDTO> {
-    const booking = await this.findOwned(id, userId);
-    if (booking.status === "CONFIRMED") {
-      throw new ConflictError("A paid booking cannot be released", { code: "BOOKING_CONFIRMED" });
+    const { event, seats } = await this.findOwned(id, userId);
+    const seatIds = seats.map(({ seat }) => seat.id);
+
+    await bookingsRepository.transaction(async (tx) => {
+      await bookingsRepository.lockBuyer(tx, userId, event.id);
+      await bookingsRepository.lockSeats(tx, event.id, seatIds);
+      const [booking] = await bookingsRepository.lockBookings(tx, [id]);
+
+      if (booking.status === "CONFIRMED") {
+        throw new ConflictError("A paid booking cannot be released", { code: "BOOKING_CONFIRMED" });
+      }
+      if (booking.status === "PENDING") await bookingsRepository.cancel(tx, id);
+    });
+    return this.getOwn(id, userId);
+  }
+
+  private async lockAndHold(
+    tx: Prisma.TransactionClient,
+    { userId, eventId, seatIds, ticketLimit }: HoldRequest,
+  ): Promise<BookingRecord> {
+    // In a rush, this turns most people away without making them wait for a lock
+    assertNoneTaken(await bookingsRepository.findSeatsHeldByOthers(tx, eventId, seatIds, userId));
+
+    await bookingsRepository.lockBuyer(tx, userId, eventId);
+    const previous = await bookingsRepository.findPending(tx, userId, eventId);
+
+    // From here on the seats cannot change, so what we check is still true when we write
+    const lockedSeats = await bookingsRepository.lockSeats(tx, eventId, [
+      ...new Set([...seatIds, ...(previous?.seatIds ?? [])]),
+    ]);
+    const now = await bookingsRepository.readClock(tx);
+
+    const stillHolding = lockedSeats.some(
+      (seat) => seat.currentBookingId === previous?.id && currentSeatStatus(seat, now) === "HELD",
+    );
+    if (previous && stillHolding) {
+      const sameSeats =
+        previous.seatIds.length === seatIds.length &&
+        previous.seatIds.every((id) => seatIds.includes(id));
+      if (sameSeats) return bookingsRepository.findById(tx, previous.id);
+
+      throw new ConflictError("You are already holding other seats for this event", {
+        code: "ACTIVE_HOLD_EXISTS",
+        details: { bookingId: previous.id },
+      });
     }
 
-    if (booking.status === "PENDING") await bookingsRepository.cancel(id);
-    return this.getOwn(id, userId);
+    const seats = lockedSeats.filter((seat) => seatIds.includes(seat.id));
+    if (seats.length !== seatIds.length) {
+      throw new NotFoundError("This event does not have all of these seats");
+    }
+    assertNoneTaken(
+      seats.filter((seat) => currentSeatStatus(seat, now) !== "AVAILABLE").map((seat) => seat.id),
+    );
+    await this.assertWithinTicketLimit(tx, { userId, eventId, seatIds, ticketLimit });
+    await this.assertWithinHoldLimit(tx, userId, eventId, now);
+
+    const expired = lockedSeats.filter(
+      (seat) => seat.status === "HELD" && currentSeatStatus(seat, now) === "AVAILABLE",
+    );
+    if (expired.length > 0) await bookingsRepository.releaseExpired(tx, expired);
+
+    const expiresAt = new Date(now.getTime() + HOLD_DURATION_MS);
+    return bookingsRepository.createHold(tx, { userId, eventId, seats, now, expiresAt });
+  }
+
+  private async assertWithinTicketLimit(
+    tx: Prisma.TransactionClient,
+    { userId, eventId, seatIds, ticketLimit }: HoldRequest,
+  ): Promise<void> {
+    const alreadyBought = await bookingsRepository.countTickets(tx, userId, eventId);
+    if (alreadyBought + seatIds.length <= ticketLimit) return;
+
+    throw new UnprocessableError(`You can have at most ${ticketLimit} tickets for this event`, {
+      code: "TICKET_LIMIT",
+      details: { ticketLimit, alreadyBought },
+    });
+  }
+
+  private async assertWithinHoldLimit(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    eventId: string,
+    now: Date,
+  ): Promise<void> {
+    const since = new Date(now.getTime() - UNPAID_HOLD_WINDOW_MS);
+    const holdTimes = await bookingsRepository.findUnpaidHoldTimes(tx, userId, eventId, since);
+    if (holdTimes.length < UNPAID_HOLD_LIMIT) return;
+
+    // There is room again once the oldest of the holds that fill the limit is out of the window
+    const oldest = holdTimes[UNPAID_HOLD_LIMIT - 1];
+    throw new TooManyRequestsError(
+      (oldest.getTime() - since.getTime()) / 1000,
+      "You have held seats for this event too many times without paying. Please try again later.",
+      { code: "HOLD_LIMIT" },
+    );
   }
 
   private async findOwned(id: string, userId: string): Promise<BookingRecord> {

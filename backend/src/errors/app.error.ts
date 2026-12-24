@@ -62,13 +62,16 @@ export class UnprocessableError extends AppError {
 }
 
 export class TooManyRequestsError extends AppError {
-  constructor(retryAfterSeconds: number, message: string) {
-    super(message, 429, { retryAfterSeconds: Math.max(1, Math.ceil(retryAfterSeconds)) });
+  constructor(retryAfterSeconds: number, message: string, options?: AppErrorOptions) {
+    super(message, 429, {
+      ...options,
+      retryAfterSeconds: Math.max(1, Math.ceil(retryAfterSeconds)),
+    });
   }
 }
 
 export class ServiceUnavailableError extends AppError {
   constructor(message = "The service is busy. Please try again shortly.", retryAfterSeconds = 2) {
-    super(message, 503, { retryAfterSeconds });
+    super(message, 503, { code: "BUSY", retryAfterSeconds });
   }
 }

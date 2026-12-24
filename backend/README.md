@@ -133,11 +133,27 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
 
 | Error code | Status | Meaning |
 |---|---|---|
-| `SEAT_TAKEN` | 409 | Someone else has at least one of the seats. `details` lists which. |
-| `TICKET_LIMIT` | 422 | More seats than one person can have |
+| `SEAT_TAKEN` | 409 | At least one of the seats is held or sold. `details` lists which. |
+| `ACTIVE_HOLD_EXISTS` | 409 | This person is already holding other seats for the event. `details` has the booking ID. |
+| `TICKET_LIMIT` | 422 | More tickets than one person can have for the event, counting the ones they already bought |
+| `HOLD_LIMIT` | 429 | 3 unpaid holds for the event in 30 minutes. `Retry-After` says how long to wait. |
 | `SALE_NOT_OPEN` | 403 | Sales have not opened yet |
 | `SALE_CLOSED` | 403 | The event has already started |
 | `BOOKING_CONFIRMED` | 409 | A paid booking cannot be released |
+| `BUSY` | 503 | The database is overloaded. Safe to try again. |
+
+### How a double booking is prevented
+
+Holding seats is one transaction in `bookings.service.ts`:
+
+1. Take a quick look without locks. In a rush, this turns most people away at once.
+2. Lock this buyer for this event, so parallel requests cannot get around the limits.
+3. Lock the seats in ID order, then check them. Nobody can change them until the transaction ends.
+4. Check the limits, end any expired holds on the seats, and save the booking.
+
+If the code ever gets this wrong, a unique index in PostgreSQL still refuses a second active booking for a seat.
+
+Every transaction that changes seats takes its locks in the same order: buyer, seats, bookings. Otherwise two of them could wait for each other forever.
 
 ## Load tests
 
@@ -158,5 +174,8 @@ Prepare again before every run. It deletes only the accounts and events of earli
 | Version | Buyers who got the seat | 95% answered within |
 |---|---|---|
 | Naive (git tag `naive-booking`) | 100 (should be 1) | 14.4 s |
+| Row locks (current code) | 1 | 7.7 s |
 
 The naive version checks that a seat is free and then books it, without locking it in between. Every buyer passes the check before the first booking is saved.
+
+With row locks, the other 99 buyers were told the seat was taken, and no request failed. These are single runs. The times include the trip to Neon and back for every query, with at most 10 queries running at once, so compare them with each other and not with a local database.

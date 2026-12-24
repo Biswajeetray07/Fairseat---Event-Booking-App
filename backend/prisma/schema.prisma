@@ -191,12 +191,16 @@ model Seat {
 }
 
 // ─── Bookings ───
+//
+// Three rules are written in SQL, in the safe_booking migration, and do not show up here:
+// a seat has one active booking, a person has one PENDING booking per event, and a seat's
+// status, currentBookingId and holdExpiresAt always agree.
 
 enum BookingStatus {
   /// Seats are held and not paid for yet
   PENDING
   CONFIRMED
-  /// The hold ran out, and somebody else has taken a seat since
+  /// The hold ran out, and a later hold has replaced it
   EXPIRED
   /// The buyer released the seats
   CANCELLED
