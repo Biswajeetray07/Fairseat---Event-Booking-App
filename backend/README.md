@@ -228,17 +228,44 @@ Two jobs run every 10 seconds. One sends refunds, and tries again until the prov
 
 ## Load tests
 
-These need [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/). Start the API with `npm start`, then in a second terminal:
+These need [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/) and Docker:
 
 ```sh
-npm run load:prepare          # 100 buyers, 1 seat. Use "-- 1000" for 1,000 buyers.
+npm run load:local            # 1,000 buyers, 1 seat. Use "-- 200" for 200 buyers.
+```
+
+This starts a temporary Postgres and the API, lets every buyer ask for the seat at once, looks for double bookings, and removes the database again. It never touches the database in `.env`.
+
+To run the same steps one by one against the database in `.env`, start the API with `npm start`, then in a second terminal:
+
+```sh
+npm run load:prepare          # 100 buyers, 1 seat
 npm run load:one-seat         # every buyer asks for that seat at once
 npm run check:invariants      # looks for double bookings in the database
 ```
 
 Prepare again before every run. It deletes only the accounts and events of earlier load tests.
 
-### Results
+### 1,000 buyers, 1 seat
+
+The API, k6 and Postgres 17 (in Docker) all ran on one laptop with an AMD Ryzen 5 5500U and Windows 11, using one API process and 10 database connections.
+
+| Run | Got the seat | Told it was taken | Failed | 95% answered within |
+|---|---|---|---|---|
+| 1 | 1 | 999 | 0 | 7.2 s |
+| 2 | 1 | 999 | 0 | 7.5 s |
+| 3 | 1 | 999 | 0 | 7.1 s |
+
+The invariant check found no problems after any run. k6 competes with the API for the same processor, so the times would be different on separate machines.
+
+What broke on the way there:
+
+| Problem | Cause | Fix |
+|---|---|---|
+| 757 of 1,000 buyers could not connect | Windows lets only about 230 new connections wait at once. An empty server had the same limit. | Buyers in the test open the event page first, as real ones do, so they are already connected when the sale starts. |
+| 1 of 1,000 requests was cut off | The API closed connections after 5 idle seconds, which can happen just as a request arrives | The API keeps idle connections open for 65 seconds, longer than load balancers usually do |
+
+### Naive booking compared with row locks
 
 100 buyers asking for the same seat at once, with the API on a laptop and the database on Neon:
 

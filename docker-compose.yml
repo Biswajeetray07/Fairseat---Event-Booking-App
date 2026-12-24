@@ -22,5 +22,19 @@ services:
     volumes:
       - storage-data:/data
 
+  # An empty database for "npm run load:local", which starts it and removes it again
+  load-db:
+    image: postgres:17-alpine
+    profiles: [load]
+    environment:
+      POSTGRES_PASSWORD: local-only
+    ports:
+      - '127.0.0.1:5433:5432'
+    healthcheck:
+      # Without the host it would already pass while Postgres is still setting itself up
+      test: pg_isready -U postgres -h 127.0.0.1
+      interval: 1s
+      retries: 30
+
 volumes:
   storage-data:
