@@ -8,6 +8,7 @@ import {
 import type { Prisma } from "../../generated/prisma/client.js";
 import { eventsRepository } from "../events/events.repository.js";
 import { currentSeatStatus } from "../seats/seats.availability.js";
+import { seatUpdates } from "../seats/seats.updates.js";
 import {
   HOLD_DURATION_MS,
   UNPAID_HOLD_LIMIT,
@@ -23,6 +24,12 @@ interface HoldRequest {
   eventId: string;
   seatIds: number[];
   ticketLimit: number;
+}
+
+interface HoldResult {
+  booking: BookingRecord;
+  /** Also has seats of the buyer's earlier hold, if that ran out and was released. */
+  changedSeatIds: number[];
 }
 
 function assertOnSale({ salesOpenAt, startsAt }: SaleDetails): void {
@@ -57,7 +64,10 @@ export class BookingsService {
     assertOnSale(event);
 
     const request = { userId, eventId, seatIds, ticketLimit: event.ticketLimit };
-    const booking = await bookingsRepository.transaction((tx) => this.lockAndHold(tx, request));
+    const { booking, changedSeatIds } = await bookingsRepository.transaction((tx) =>
+      this.lockAndHold(tx, request),
+    );
+    seatUpdates.publish(eventId, changedSeatIds);
     return toBookingDTO(booking);
   }
 
@@ -80,13 +90,14 @@ export class BookingsService {
       }
       if (booking.status === "PENDING") await bookingsRepository.cancel(tx, id);
     });
+    seatUpdates.publish(event.id, seatIds);
     return this.getOwn(id, userId);
   }
 
   private async lockAndHold(
     tx: Prisma.TransactionClient,
     { userId, eventId, seatIds, ticketLimit }: HoldRequest,
-  ): Promise<BookingRecord> {
+  ): Promise<HoldResult> {
     // In a rush, this turns most people away without making them wait for a lock
     assertNoneTaken(await bookingsRepository.findSeatsHeldByOthers(tx, eventId, seatIds, userId));
 
@@ -106,7 +117,9 @@ export class BookingsService {
       const sameSeats =
         previous.seatIds.length === seatIds.length &&
         previous.seatIds.every((id) => seatIds.includes(id));
-      if (sameSeats) return bookingsRepository.findById(tx, previous.id);
+      if (sameSeats) {
+        return { booking: await bookingsRepository.findById(tx, previous.id), changedSeatIds: [] };
+      }
 
       throw new ConflictError("You are already holding other seats for this event", {
         code: "ACTIVE_HOLD_EXISTS",
@@ -130,7 +143,11 @@ export class BookingsService {
     if (expired.length > 0) await bookingsRepository.releaseExpired(tx, expired);
 
     const expiresAt = new Date(now.getTime() + HOLD_DURATION_MS);
-    return bookingsRepository.createHold(tx, { userId, eventId, seats, now, expiresAt });
+    const hold = { userId, eventId, seats, now, expiresAt };
+    return {
+      booking: await bookingsRepository.createHold(tx, hold),
+      changedSeatIds: lockedSeats.map((seat) => seat.id),
+    };
   }
 
   private async assertWithinTicketLimit(

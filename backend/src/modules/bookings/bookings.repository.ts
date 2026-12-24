@@ -55,7 +55,15 @@ type Tx = Prisma.TransactionClient;
 /** During a rush, transactions wait longer than Prisma's default limits allow. */
 const TRANSACTION_LIMITS = { maxWait: 10_000, timeout: 20_000 };
 
-const FREE_SEAT = { status: "AVAILABLE", currentBookingId: null, holdExpiresAt: null } as const;
+/** Every change to a seat must include this, so browsers can tell which message is newer. */
+const NEXT_VERSION = { increment: 1 };
+
+const FREE_SEAT = {
+  status: "AVAILABLE",
+  currentBookingId: null,
+  holdExpiresAt: null,
+  version: NEXT_VERSION,
+} as const;
 
 /**
  * Every transaction must take its locks in the same order: buyer, seats, bookings, payments.
@@ -200,7 +208,12 @@ export class BookingsRepository {
     });
     await tx.seat.updateMany({
       where: { id: { in: seats.map((seat) => seat.id) } },
-      data: { status: "HELD", currentBookingId: booking.id, holdExpiresAt: expiresAt },
+      data: {
+        status: "HELD",
+        currentBookingId: booking.id,
+        holdExpiresAt: expiresAt,
+        version: NEXT_VERSION,
+      },
     });
     return booking;
   }
@@ -219,7 +232,7 @@ export class BookingsRepository {
   async confirm(tx: Tx, id: string): Promise<void> {
     await tx.seat.updateMany({
       where: { currentBookingId: id },
-      data: { status: "SOLD", holdExpiresAt: null },
+      data: { status: "SOLD", holdExpiresAt: null, version: NEXT_VERSION },
     });
     await tx.booking.update({ where: { id }, data: { status: "CONFIRMED" } });
   }

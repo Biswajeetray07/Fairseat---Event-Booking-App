@@ -11,6 +11,7 @@ import { logger } from "../../lib/logger.js";
 import type { PaidPayment } from "../../service/payment/payment-provider.js";
 import { paymentProvider } from "../../service/payment/payment.service.js";
 import { bookingsRepository, type LockedSeat } from "../bookings/bookings.repository.js";
+import { seatUpdates } from "../seats/seats.updates.js";
 import { ticketsRepository } from "../tickets/tickets.repository.js";
 import { idempotencyRepository, type KeyedRequest } from "./idempotency.repository.js";
 import { MIN_TIME_LEFT_MS } from "./payments.constants.js";
@@ -22,6 +23,11 @@ type Tx = Prisma.TransactionClient;
 type StartResult =
   | { type: "ANSWERED_BEFORE"; response: PaymentDTO }
   | { type: "STARTED"; payment: PaymentRecord; description: string };
+
+interface SettledSeats {
+  eventId: string;
+  seatIds: number[];
+}
 
 export class PaymentsService {
   /**
@@ -54,15 +60,17 @@ export class PaymentsService {
   async handleWebhook(rawBody: Buffer, headers: IncomingHttpHeaders): Promise<void> {
     const event = paymentProvider.readWebhook(rawBody, headers);
 
-    await bookingsRepository.transaction(async (tx) => {
+    const settled = await bookingsRepository.transaction(async (tx) => {
       const isNew = await paymentsRepository.recordWebhookEvent(tx, event.eventId);
-      if (isNew) await this.settle(tx, event);
+      return isNew ? this.settle(tx, event) : null;
     });
+    if (settled) seatUpdates.publish(settled.eventId, settled.seatIds);
   }
 
   /** For a payment that we asked the provider about ourselves. */
   async handlePaid(paid: PaidPayment): Promise<void> {
-    await bookingsRepository.transaction((tx) => this.settle(tx, paid));
+    const settled = await bookingsRepository.transaction((tx) => this.settle(tx, paid));
+    if (settled) seatUpdates.publish(settled.eventId, settled.seatIds);
   }
 
   /** Returns the saved answer if this request was finished before. */
@@ -146,9 +154,9 @@ export class PaymentsService {
   /**
    * Turns a successful payment into tickets, or into a refund if the buyer can no longer
    * have the seats. There is no third outcome. It takes its locks in the same order as
-   * booking does: seats, booking, payment.
+   * booking does: seats, booking, payment. Returns null if it was settled before.
    */
-  private async settle(tx: Tx, paid: PaidPayment): Promise<void> {
+  private async settle(tx: Tx, paid: PaidPayment): Promise<SettledSeats | null> {
     const { paymentId } = paid;
     const booking = await paymentsRepository.findBookingOf(tx, paymentId);
     if (!booking) throw new NotFoundError("Payment not found");
@@ -156,7 +164,7 @@ export class PaymentsService {
     const seats = await bookingsRepository.lockSeats(tx, booking.eventId, booking.seatIds);
     const [{ status }] = await bookingsRepository.lockBookings(tx, [booking.id]);
     const payment = await paymentsRepository.lock(tx, paymentId);
-    if (payment.status === "SUCCEEDED") return;
+    if (payment.status === "SUCCEEDED") return null;
 
     await paymentsRepository.markSucceeded(tx, paymentId, paid.providerPaymentId);
 
@@ -168,7 +176,7 @@ export class PaymentsService {
     if (reason === null) {
       await bookingsRepository.confirm(tx, booking.id);
       await ticketsRepository.createForBooking(tx, booking.id, booking.userId);
-      return;
+      return booking;
     }
 
     logger.warn({ paymentId, reason }, "A payment has to be refunded");
@@ -180,6 +188,7 @@ export class PaymentsService {
       reason,
       nextAttemptAt: await bookingsRepository.readClock(tx),
     });
+    return booking;
   }
 
   /** A late payment is still fine, as long as nobody else has taken any of the seats. */

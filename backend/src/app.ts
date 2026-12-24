@@ -14,6 +14,7 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import { metricsRouter } from "./modules/metrics/metrics.routes.js";
 import { paymentsRouter, webhooksRouter } from "./modules/payments/payments.routes.js";
 import { seatsRouter } from "./modules/seats/seats.routes.js";
+import { ticketsRouter } from "./modules/tickets/tickets.routes.js";
 import { userRouter } from "./modules/user/user.routes.js";
 
 const app = express();
@@ -39,6 +40,7 @@ app.use("/api/users", userRouter);
 app.use("/api/events", eventsRouter, seatsRouter, holdsRouter);
 app.use("/api/organizer/events", organizerEventsRouter);
 app.use("/api/bookings", bookingsRouter, paymentsRouter);
+app.use("/api/tickets", ticketsRouter);
 
 // ─── Must stay last ───
 app.use(notFound);

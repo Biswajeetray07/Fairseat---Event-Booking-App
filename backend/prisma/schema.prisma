@@ -180,6 +180,8 @@ model Seat {
   /// The booking that holds or bought this seat
   currentBookingId String?
   holdExpiresAt    DateTime?  @db.Timestamptz(3)
+  /// Goes up with every change, so a browser can ignore a message that arrives late
+  version          Int        @default(0)
 
   event          Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
   tier           PriceTier     @relation(fields: [tierId], references: [id], onDelete: Cascade)
@@ -360,6 +362,8 @@ model Ticket {
   id            String   @id @default(uuid())
   bookingSeatId String   @unique
   ownerId       String
+  /// Raising it makes the old QR code invalid
+  qrVersion     Int      @default(1)
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
 
   bookingSeat BookingSeat @relation(fields: [bookingSeatId], references: [id], onDelete: Cascade)

@@ -24,6 +24,7 @@ export const testEnv = {
   JWT_ACCESS_EXPIRES_IN: "15m",
   JWT_REFRESH_EXPIRES_IN: "7d",
   OTP_SECRET: "test-only-otp-secret-0123456789abcdef",
+  TICKET_SECRET: "test-only-ticket-secret-0123456789abcdef",
   // The payment tests start their own copy of the fake provider here
   FAKE_PAY_URL: "http://127.0.0.1:4199",
   FAKE_PAY_SECRET: "test-only-fake-pay-secret-0123456789abcdef",

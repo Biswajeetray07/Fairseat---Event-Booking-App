@@ -25,6 +25,8 @@ const envSchema = z
     JWT_ACCESS_EXPIRES_IN: duration.default("15m"),
     JWT_REFRESH_EXPIRES_IN: duration.default("7d"),
     OTP_SECRET: secret,
+    /** Signs the QR codes. Changing it makes every ticket's QR code invalid. */
+    TICKET_SECRET: secret,
 
     RATE_LIMIT_ENABLED: flag.default(true),
 
@@ -41,8 +43,10 @@ const envSchema = z
     MAIL_FROM: z.string().default("FairSeat <no-reply@fairseat.local>"),
   })
   .refine(
-    (env) => new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.OTP_SECRET]).size === 3,
-    "JWT_ACCESS_SECRET, JWT_REFRESH_SECRET and OTP_SECRET must all be different",
+    (env) =>
+      new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.OTP_SECRET, env.TICKET_SECRET])
+        .size === 4,
+    "JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, OTP_SECRET and TICKET_SECRET must all be different",
   );
 
 export type Env = z.infer<typeof envSchema>;

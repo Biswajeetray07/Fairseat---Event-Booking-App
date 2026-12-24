@@ -5,3 +5,4 @@ import { seatsController } from "./seats.controller.js";
 export const seatsRouter = Router();
 
 seatsRouter.get("/:id/seats", seatsController.listForEvent);
+seatsRouter.get("/:id/seats/stream", seatsController.stream);

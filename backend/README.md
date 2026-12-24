@@ -8,7 +8,7 @@ You need Node.js 24 or later, a [Neon](https://neon.tech) database, and Docker f
 
 ```sh
 npm install
-cp .env.example .env     # then set DATABASE_URL and the four "change-me" secrets
+cp .env.example .env     # then set DATABASE_URL and the five "change-me" secrets
 npm run mail:up
 npm run db:migrate
 npm run db:seed          # optional: demo accounts and events
@@ -129,10 +129,13 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
 | Method and path | Who | What it does |
 |---|---|---|
 | `GET /api/events/:id/seats` | Anyone | Every seat of the event, with its ID and status |
+| `GET /api/events/:id/seats/stream` | Anyone | The same, and then every change as it happens |
 | `POST /api/events/:id/holds` | Signed in | Holds seats for 10 minutes: `{ "seatIds": [101, 102] }`. All of them or none. |
 | `GET /api/bookings/:id` | Owner | One booking |
 | `DELETE /api/bookings/:id` | Owner | Releases unpaid seats early |
 | `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
+| `GET /api/tickets` | Signed in | Your tickets, soonest event first |
+| `GET /api/tickets/:id` | Owner | One ticket |
 | `POST /api/webhooks/fake-pay` | Payment provider | Reports a payment. Must be signed. |
 
 | Error code | Status | Meaning |
@@ -150,6 +153,21 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
 | `IDEMPOTENCY_KEY_REUSED` | 422 | The key was already used for a different request |
 | `PAYMENT_UNAVAILABLE` | 503 | The payment provider is not answering. Safe to try again. |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
+
+### Live seat map
+
+`/seats/stream` uses server-sent events, which a browser reads with `EventSource`. It sends two kinds of messages:
+
+- `snapshot`, once per connection: `{ serverTime, seats }`, with every seat.
+- `changes`: a list of `{ id, status, holdExpiresAt, version }`.
+
+Ignore a change if its `version` is not higher than the one you have, because messages can arrive out of order. Nothing is sent when a hold runs out: show the seat as available once `holdExpiresAt` has passed, counting from `serverTime`.
+
+The map is only for display. Booking always checks the database.
+
+### Ticket QR codes
+
+A ticket's `qrCode` is the text to put in the QR code: `ticketId.version.signature`. It is signed with `TICKET_SECRET`, so nobody can make one up. If `TICKET_SECRET` changes, every QR code that was already saved or printed stops being valid.
 
 ### How a double booking is prevented
 
