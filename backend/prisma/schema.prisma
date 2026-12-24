@@ -34,10 +34,12 @@ model User {
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
 
-  sessions       Session[]
-  passwordResets PasswordReset[]
-  events         Event[]
-  bookings       Booking[]
+  sessions        Session[]
+  passwordResets  PasswordReset[]
+  events          Event[]
+  bookings        Booking[]
+  tickets         Ticket[]
+  idempotencyKeys IdempotencyKey[]
 
   @@map("users")
 }
@@ -222,6 +224,7 @@ model Booking {
   event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
   seats        BookingSeat[]
   currentSeats Seat[]        @relation("CurrentBooking")
+  payment      Payment?
 
   @@index([userId, eventId])
   @@index([eventId])
@@ -240,8 +243,128 @@ model BookingSeat {
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   seat    Seat    @relation(fields: [seatId], references: [id], onDelete: Cascade)
+  ticket  Ticket?
 
   @@unique([bookingId, seatId])
   @@index([seatId])
   @@map("booking_seats")
+}
+
+// ─── Payments ───
+
+enum PaymentStatus {
+  /// Saved here, but the provider has not given us a checkout page yet
+  CREATED
+  /// Waiting for the buyer to pay
+  PENDING
+  /// The money was taken. It ends in tickets or in a refund.
+  SUCCEEDED
+  /// The checkout closed without a payment
+  FAILED
+}
+
+/// A booking has one payment, however many times the buyer presses "Pay"
+model Payment {
+  id                String        @id @default(uuid())
+  bookingId         String        @unique
+  providerPaymentId String?       @unique
+  /// The provider's page where the buyer pays
+  checkoutUrl       String?
+  status            PaymentStatus @default(CREATED)
+  /// In the smallest unit of the currency, so paise for INR
+  amount            Int
+  currency          String
+  /// When to ask the provider about it, in case its message never arrives
+  nextCheckAt       DateTime      @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  refund  Refund?
+
+  @@index([status, nextCheckAt])
+  @@map("payments")
+}
+
+enum RefundReason {
+  /// The payment came after the hold ran out, and a later hold has taken a seat
+  SEATS_LOST
+  /// The buyer released the seats, but had already paid
+  BOOKING_CANCELLED
+  /// The provider took a different amount than we asked for
+  AMOUNT_MISMATCH
+}
+
+enum RefundStatus {
+  /// Owed, not sent yet
+  DUE
+  /// Sent at least once. It is sent again until the provider confirms it.
+  SENDING
+  SUCCEEDED
+}
+
+model Refund {
+  id            String       @id @default(uuid())
+  paymentId     String       @unique
+  amount        Int
+  reason        RefundReason
+  status        RefundStatus @default(DUE)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @db.Timestamptz(3)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt])
+  @@map("refunds")
+}
+
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+}
+
+/// Remembers a request, so sending it again returns the same answer and does nothing new
+model IdempotencyKey {
+  userId      String
+  /// Chosen by the web app, a new one for each action
+  key         String
+  /// What was asked for. The same key cannot be used for something else.
+  request     String
+  status      IdempotencyStatus @default(IN_PROGRESS)
+  response    Json?
+  /// If the server crashes, a repeat of the request may take over after this
+  lockedUntil DateTime          @db.Timestamptz(3)
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, key])
+  @@index([createdAt])
+  @@map("idempotency_keys")
+}
+
+/// Every message from the payment provider that was handled, so a repeat is ignored
+model WebhookEvent {
+  /// The provider's ID for the message
+  id         String   @id
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@map("webhook_events")
+}
+
+// ─── Tickets ───
+
+model Ticket {
+  id            String   @id @default(uuid())
+  bookingSeatId String   @unique
+  ownerId       String
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+
+  bookingSeat BookingSeat @relation(fields: [bookingSeatId], references: [id], onDelete: Cascade)
+  owner       User        @relation(fields: [ownerId], references: [id])
+
+  @@index([ownerId])
+  @@map("tickets")
 }

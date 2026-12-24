@@ -23,6 +23,13 @@ const BOOKING_DETAIL = {
     },
     orderBy: { seatId: "asc" },
   },
+  payment: {
+    select: {
+      status: true,
+      checkoutUrl: true,
+      refund: { select: { status: true, amount: true, reason: true } },
+    },
+  },
 } satisfies Prisma.BookingSelect;
 
 export type BookingRecord = Prisma.BookingGetPayload<{ select: typeof BOOKING_DETAIL }>;
@@ -51,7 +58,7 @@ const TRANSACTION_LIMITS = { maxWait: 10_000, timeout: 20_000 };
 const FREE_SEAT = { status: "AVAILABLE", currentBookingId: null, holdExpiresAt: null } as const;
 
 /**
- * Every transaction must take its locks in the same order: buyer, then seats, then bookings.
+ * Every transaction must take its locks in the same order: buyer, seats, bookings, payments.
  * Two transactions that lock the same rows in a different order can block each other forever.
  */
 export class BookingsRepository {
@@ -198,11 +205,23 @@ export class BookingsRepository {
     return booking;
   }
 
-  async cancel(tx: Tx, id: string): Promise<void> {
-    // Someone else may have taken a seat after the hold ran out, so only free our own
+  /** Someone else may have taken a seat after the hold ran out, so this only frees our own. */
+  async releaseSeats(tx: Tx, id: string): Promise<void> {
     await tx.seat.updateMany({ where: { currentBookingId: id }, data: FREE_SEAT });
-    await tx.booking.update({ where: { id }, data: { status: "CANCELLED" } });
     await tx.bookingSeat.updateMany({ where: { bookingId: id }, data: { active: false } });
+  }
+
+  async cancel(tx: Tx, id: string): Promise<void> {
+    await this.releaseSeats(tx, id);
+    await tx.booking.update({ where: { id }, data: { status: "CANCELLED" } });
+  }
+
+  async confirm(tx: Tx, id: string): Promise<void> {
+    await tx.seat.updateMany({
+      where: { currentBookingId: id },
+      data: { status: "SOLD", holdExpiresAt: null },
+    });
+    await tx.booking.update({ where: { id }, data: { status: "CONFIRMED" } });
   }
 }
 

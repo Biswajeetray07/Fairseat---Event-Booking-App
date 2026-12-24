@@ -71,7 +71,11 @@ export class TooManyRequestsError extends AppError {
 }
 
 export class ServiceUnavailableError extends AppError {
-  constructor(message = "The service is busy. Please try again shortly.", retryAfterSeconds = 2) {
-    super(message, 503, { code: "BUSY", retryAfterSeconds });
+  constructor(
+    message = "The service is busy. Please try again shortly.",
+    retryAfterSeconds = 2,
+    code = "BUSY",
+  ) {
+    super(message, 503, { code, retryAfterSeconds });
   }
 }

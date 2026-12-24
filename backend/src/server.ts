@@ -4,6 +4,7 @@ import { env } from "./config/env.js";
 import { logger } from "./lib/logger.js";
 import { prisma } from "./lib/prisma.js";
 import { startRetentionCleanup } from "./lib/retention-cleanup.js";
+import { startPaymentJobs } from "./modules/payments/payments.jobs.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -14,11 +15,13 @@ server.listen(env.PORT, () => {
 });
 
 const stopRetentionCleanup = startRetentionCleanup();
+const stopPaymentJobs = startPaymentJobs();
 
 /** Lets requests that are already running finish, then closes the database connection. */
 function shutdown(signal: NodeJS.Signals): void {
   logger.info(`${signal} received, shutting down`);
   stopRetentionCleanup();
+  stopPaymentJobs();
   setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
   server.close(() => {
     void prisma.$disconnect().finally(() => process.exit(0));

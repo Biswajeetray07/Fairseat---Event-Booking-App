@@ -1,4 +1,6 @@
 import { authRepository } from "../modules/auth/auth.repository.js";
+import { idempotencyRepository } from "../modules/payments/idempotency.repository.js";
+import { KEY_LIFETIME_MS } from "../modules/payments/payments.constants.js";
 import { logger } from "./logger.js";
 
 const INTERVAL_MS = 60 * 60 * 1000;
@@ -7,10 +9,11 @@ interface RetentionCleanupResult {
   sessions: number;
   pendingRegistrations: number;
   passwordResets: number;
+  idempotencyKeys: number;
 }
 
 /**
- * Deletes sessions, sign-ups and reset codes that expired before `cutoff`.
+ * Deletes sessions, sign-ups, reset codes and idempotency keys that expired before `cutoff`.
  * Returns null if it failed. The next run picks up whatever is left.
  */
 export async function runRetentionCleanup(
@@ -21,11 +24,14 @@ export async function runRetentionCleanup(
       sessions: await authRepository.deleteExpiredSessions(cutoff),
       pendingRegistrations: await authRepository.deleteExpiredPendingRegistrations(cutoff),
       passwordResets: await authRepository.deleteExpiredPasswordResets(cutoff),
+      idempotencyKeys: await idempotencyRepository.deleteCreatedBefore(
+        new Date(cutoff.getTime() - KEY_LIFETIME_MS),
+      ),
     };
-    logger.info(result, "Deleted expired auth records");
+    logger.info(result, "Deleted expired records");
     return result;
   } catch (err) {
-    logger.error({ err }, "Could not delete expired auth records");
+    logger.error({ err }, "Could not delete expired records");
     return null;
   }
 }

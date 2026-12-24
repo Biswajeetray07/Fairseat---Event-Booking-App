@@ -1,4 +1,9 @@
-import type { BookingStatus } from "../../generated/prisma/client.js";
+import type {
+  BookingStatus,
+  PaymentStatus,
+  RefundReason,
+  RefundStatus,
+} from "../../generated/prisma/client.js";
 import type { BookingRecord } from "./bookings.repository.js";
 
 /** Prices are in the smallest unit of the currency (paise for INR). */
@@ -19,6 +24,12 @@ export interface BookingDTO {
     tier: string;
     price: number;
   }[];
+  /** Null until the buyer starts to pay. */
+  payment: {
+    status: PaymentStatus;
+    checkoutUrl: string | null;
+    refund: { status: RefundStatus; amount: number; reason: RefundReason } | null;
+  } | null;
 }
 
 export function toBookingDTO(booking: BookingRecord, now = new Date()): BookingDTO {
@@ -41,5 +52,6 @@ export function toBookingDTO(booking: BookingRecord, now = new Date()): BookingD
       tier: seat.tier.name,
       price,
     })),
+    payment: booking.payment,
   };
 }

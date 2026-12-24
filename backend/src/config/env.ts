@@ -28,6 +28,11 @@ const envSchema = z
 
     RATE_LIMIT_ENABLED: flag.default(true),
 
+    /** The fake payment provider, started with "npm run pay". */
+    FAKE_PAY_URL: z.url().default("http://localhost:4100"),
+    /** Both sides use it: we prove who we are, and it signs the messages it sends us. */
+    FAKE_PAY_SECRET: secret,
+
     MAIL_HOST: z.string().default("localhost"),
     MAIL_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
     MAIL_SECURE: flag.default(false),

@@ -44,6 +44,40 @@ const invariants: Invariant[] = [
       HAVING COUNT(*) > e."ticketLimit"
     `,
   },
+  {
+    rule: "A sold seat belongs to a confirmed booking",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT s.id AS "seatId", b.id AS "bookingId", b.status
+      FROM seats s
+      JOIN bookings b ON b.id = s."currentBookingId"
+      WHERE (s.status = 'SOLD') <> (b.status = 'CONFIRMED')
+      ORDER BY s.id
+    `,
+  },
+  {
+    rule: "A confirmed booking is paid for and has one ticket per seat",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT b.id AS "bookingId", p.status AS "payment",
+             COUNT(bs.id)::int AS "seats", COUNT(t.id)::int AS "tickets"
+      FROM bookings b
+      JOIN booking_seats bs ON bs."bookingId" = b.id
+      LEFT JOIN tickets t ON t."bookingSeatId" = bs.id
+      LEFT JOIN payments p ON p."bookingId" = b.id
+      WHERE b.status = 'CONFIRMED'
+      GROUP BY b.id, p.status
+      HAVING p.status IS DISTINCT FROM 'SUCCEEDED' OR COUNT(bs.id) <> COUNT(t.id)
+    `,
+  },
+  {
+    rule: "Every successful payment ended in tickets or a refund, never both",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT p.id AS "paymentId", b.status AS "booking", r.status AS "refund"
+      FROM payments p
+      JOIN bookings b ON b.id = p."bookingId"
+      LEFT JOIN refunds r ON r."paymentId" = p.id
+      WHERE p.status = 'SUCCEEDED' AND (b.status = 'CONFIRMED') = (r.id IS NOT NULL)
+    `,
+  },
 ];
 
 try {

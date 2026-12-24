@@ -10,6 +10,7 @@
     "postinstall": "prisma generate",
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "pay": "tsx fake-pay/server.ts",
     "mail:up": "docker compose up -d --remove-orphans",
     "mail:down": "docker compose down",
     "db:generate": "prisma generate",

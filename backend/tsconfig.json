@@ -11,5 +11,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src", "prisma", "load", "prisma.config.ts", "vitest.config.ts"]
+  "include": ["src", "prisma", "load", "fake-pay", "prisma.config.ts", "vitest.config.ts"]
 }

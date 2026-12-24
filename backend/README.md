@@ -8,7 +8,7 @@ You need Node.js 24 or later, a [Neon](https://neon.tech) database, and Docker f
 
 ```sh
 npm install
-cp .env.example .env     # then set DATABASE_URL and the three "change-me" secrets
+cp .env.example .env     # then set DATABASE_URL and the four "change-me" secrets
 npm run mail:up
 npm run db:migrate
 npm run db:seed          # optional: demo accounts and events
@@ -27,6 +27,7 @@ Create each secret with `node -e "console.log(crypto.randomBytes(32).toString('h
 | Command | What it does |
 |---|---|
 | `npm run dev` | Starts the API and reloads on changes |
+| `npm run pay` | Starts the fake payment provider. Needed to pay for a booking. |
 | `npm run mail:up` / `npm run mail:down` | Starts or stops the test inbox |
 | `npm run db:migrate` | Creates and applies a migration after `schema.prisma` changes |
 | `npm run db:seed` | Creates demo accounts and three events, and prints the sign-in details. Running it again replaces those events. |
@@ -39,6 +40,7 @@ Tests use a second database on the same server, named after the first with `_tes
 ## Folders
 
 ```
+fake-pay/        Fake payment provider: a separate server, for development only
 load/            Load tests
 prisma/          Database schema, migrations and demo data
 src/
@@ -47,7 +49,7 @@ src/
   lib/           Small helpers with no feature logic: JWT, passwords, logging
   middleware/    Runs before the routes: login check, validation, rate limits
   modules/       One folder per feature
-  service/       Outside services, such as email
+  service/       Outside services: email and payments
   templates/     Email content
   test/          Shared test setup
   generated/     Prisma client. Created by "npm install", never edited.
@@ -130,6 +132,8 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
 | `POST /api/events/:id/holds` | Signed in | Holds seats for 10 minutes: `{ "seatIds": [101, 102] }`. All of them or none. |
 | `GET /api/bookings/:id` | Owner | One booking |
 | `DELETE /api/bookings/:id` | Owner | Releases unpaid seats early |
+| `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
+| `POST /api/webhooks/fake-pay` | Payment provider | Reports a payment. Must be signed. |
 
 | Error code | Status | Meaning |
 |---|---|---|
@@ -140,6 +144,11 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
 | `SALE_NOT_OPEN` | 403 | Sales have not opened yet |
 | `SALE_CLOSED` | 403 | The event has already started |
 | `BOOKING_CONFIRMED` | 409 | A paid booking cannot be released |
+| `HOLD_EXPIRED` | 409 | Less than a minute is left to pay, or the seats were released |
+| `IDEMPOTENCY_KEY_REQUIRED` | 400 | The `Idempotency-Key` header is missing or too short |
+| `REQUEST_IN_PROGRESS` | 409 | The same request is still running. Try again after `Retry-After`. |
+| `IDEMPOTENCY_KEY_REUSED` | 422 | The key was already used for a different request |
+| `PAYMENT_UNAVAILABLE` | 503 | The payment provider is not answering. Safe to try again. |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
 
 ### How a double booking is prevented
@@ -153,7 +162,16 @@ Holding seats is one transaction in `bookings.service.ts`:
 
 If the code ever gets this wrong, a unique index in PostgreSQL still refuses a second active booking for a seat.
 
-Every transaction that changes seats takes its locks in the same order: buyer, seats, bookings. Otherwise two of them could wait for each other forever.
+Every transaction that changes seats takes its locks in the same order: buyer, seats, bookings, payments. Otherwise two of them could wait for each other forever.
+
+### How every payment ends in tickets or a refund
+
+1. The web app asks for a checkout page with a random `Idempotency-Key`. Sending the same key again returns the same answer, and a booking never has more than one payment.
+2. The buyer pays on the provider's page. Coming back from that page proves nothing.
+3. The provider sends a signed webhook. In one transaction we save its ID, lock the seats, and then either confirm the booking and create the tickets, or save a refund for the full amount. A webhook with an ID we already have is ignored.
+4. A late payment still gives tickets if nobody else has taken the seats.
+
+Two jobs run every 10 seconds. One sends refunds, and tries again until the provider confirms them. The other asks the provider about payments that have waited more than 2 minutes, in case a webhook never arrived.
 
 ## Load tests
 

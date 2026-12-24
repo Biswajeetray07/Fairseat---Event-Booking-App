@@ -12,6 +12,7 @@ import { bookingsRouter, holdsRouter } from "./modules/bookings/bookings.routes.
 import { eventsRouter, organizerEventsRouter } from "./modules/events/events.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { metricsRouter } from "./modules/metrics/metrics.routes.js";
+import { paymentsRouter, webhooksRouter } from "./modules/payments/payments.routes.js";
 import { seatsRouter } from "./modules/seats/seats.routes.js";
 import { userRouter } from "./modules/user/user.routes.js";
 
@@ -25,6 +26,8 @@ if (env.TRUST_PROXY !== undefined) app.set("trust proxy", env.TRUST_PROXY);
 app.use(requestLogger);
 app.use(requestMetrics);
 app.use(cors(corsOptions));
+// Before the JSON parser, because a webhook's signature needs the untouched body
+app.use("/api/webhooks", webhooksRouter);
 app.use(express.json({ limit: "100kb" }));
 app.use(cookieParser());
 
@@ -35,7 +38,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
 app.use("/api/events", eventsRouter, seatsRouter, holdsRouter);
 app.use("/api/organizer/events", organizerEventsRouter);
-app.use("/api/bookings", bookingsRouter);
+app.use("/api/bookings", bookingsRouter, paymentsRouter);
 
 // ─── Must stay last ───
 app.use(notFound);
