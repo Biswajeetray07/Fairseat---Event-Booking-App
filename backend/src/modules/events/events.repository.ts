@@ -85,13 +85,16 @@ export class EventsRepository {
     return prisma.event.findMany({
       where: {
         status: "PUBLISHED",
-        startsAt: { gt: new Date(), lt: before },
+        // Starting at the cursor's date lets the index skip every earlier event. Prisma's own
+        // "cursor" option reads them all first.
+        startsAt: { gt: new Date(), gte: cursor?.startsAt, lt: before },
         category,
         AND: matchesSearch(q),
+        // Events that start together with the last one were partly shown already
+        ...(cursor && { OR: [{ startsAt: { gt: cursor.startsAt } }, { id: { gt: cursor.id } }] }),
       },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       take: limit + 1,
-      ...(cursor && { cursor: { id: cursor }, skip: 1 }),
       select: EVENT_SUMMARY,
     });
   }

@@ -344,10 +344,33 @@ describe("searching events", { timeout: 60_000 }, () => {
     expect(second.body.data.nextCursor).toBeNull();
   });
 
+  it("shows events that start at the same moment exactly once", async () => {
+    const word = `tie${randomUUID().slice(0, 8)}`;
+    const startsAt = daysFromNow(20);
+    const ids: string[] = [];
+    for (const number of [1, 2, 3]) {
+      const id = await createDraft({ title: `${word} ${number}`, startsAt });
+      expect((await publish(id)).status).toBe(200);
+      ids.push(id);
+    }
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await search({ q: word, limit: 1, ...(cursor && { cursor }) });
+      expect(res.status).toBe(200);
+      seen.push(...res.body.data.events.map((event: { id: string }) => event.id));
+      cursor = res.body.data.nextCursor;
+    } while (cursor && seen.length < 10);
+
+    expect(seen).toEqual(ids.toSorted());
+  });
+
   it.each([
     ["an unknown category", { category: "OPERA" }, "category"],
     ["a date without a time zone", { before: "2030-01-01T19:00:00" }, "before"],
     ["a search that is too long", { q: "a".repeat(101) }, "q"],
+    ["a cursor we did not create", { cursor: "somewhere" }, "cursor.startsAt"],
   ])("refuses %s", async (_label, query, field) => {
     const res = await search(query);
 

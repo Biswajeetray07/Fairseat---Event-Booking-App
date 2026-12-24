@@ -22,10 +22,14 @@ services:
     volumes:
       - storage-data:/data
 
-  # An empty database for "npm run load:local", which starts it and removes it again
+  # An empty database for the load tests, which start it and remove it again
   load-db:
     image: postgres:17-alpine
     profiles: [load]
+    # Can write query plans to the log. It does nothing until "npm run load:search" turns it on.
+    command: postgres -c shared_preload_libraries=auto_explain
+    # Docker's 64 MB is too little when several processes work on one large query
+    shm_size: 256mb
     environment:
       POSTGRES_PASSWORD: local-only
     ports:

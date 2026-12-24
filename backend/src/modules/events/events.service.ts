@@ -8,6 +8,7 @@ import {
 } from "../../errors/app.error.js";
 import { logger } from "../../lib/logger.js";
 import { objectStorage } from "../../service/storage/storage.service.js";
+import { createCursor } from "./events.cursor.js";
 import {
   toEventDetailDTO,
   toEventStatsDTO,
@@ -57,7 +58,7 @@ export class EventsService {
 
     return {
       events: page.map(toEventSummaryDTO),
-      nextCursor: hasMore ? page[page.length - 1].id : null,
+      nextCursor: hasMore ? createCursor(page[page.length - 1]) : null,
     };
   }
 

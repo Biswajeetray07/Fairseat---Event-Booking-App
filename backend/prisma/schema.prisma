@@ -145,6 +145,9 @@ model Event {
 
   @@index([organizerId])
   @@index([status, startsAt, id])
+  // Finds a word anywhere in the text, by its groups of three letters. Needs pg_trgm, which
+  // the event_search migration turns on.
+  @@index([title(ops: raw("gin_trgm_ops")), venue(ops: raw("gin_trgm_ops")), city(ops: raw("gin_trgm_ops"))], type: Gin)
   @@map("events")
 }
 

@@ -248,6 +248,14 @@ npm run check:invariants      # looks for double bookings in the database
 
 Prepare again before every run. It deletes only the accounts and events of earlier load tests.
 
+To time event searches, which needs only Docker:
+
+```sh
+npm run load:search           # 1,000,000 events. Use "-- 10000" for a quick try.
+```
+
+It creates the events in the same kind of temporary database and asks the API for eight different searches, one at a time. It prints the times and saves PostgreSQL's query plans in `load/.data/search-plans.txt`.
+
 ### 1,000 buyers, 1 seat
 
 The API, k6 and Postgres 17 (in Docker) all ran on one laptop with an AMD Ryzen 5 5500U and Windows 11, using one API process and 10 database connections.
@@ -284,6 +292,36 @@ In every round one buyer got the seat, 999 were told it was taken, and the invar
 There is no clear difference in speed. The API uses 10 database connections, so at most 10 buyers can collide at the same moment, and a quick check turns the others away in both versions. With optimistic locking, 9 of those 10 created a booking that had to be undone.
 
 We keep the row locks. They are just as fast here and do no wasted work. They also make it simpler to give a group all of its seats or none, and to take over seats whose hold has run out, because nothing can change between the check and the booking. This test only covers a rush for a single seat, with one API process.
+
+### Searching 1 million events
+
+`npm run load:search` on the same laptop, with 1 million published events in the coming year. One person searches at a time, 10 times per search after a warm-up. The times include the API.
+
+"Skipped" is how many events PostgreSQL read and then threw away, according to its query plan. Times are the median, with the slowest in brackets.
+
+| Search | Time before | Time after | Skipped before | Skipped after |
+|---|---|---|---|---|
+| No search, first page | 11 ms (23) | 11 ms (14) | 0 | 0 |
+| No search, halfway down the list | 2,035 ms (2,112) | 12 ms (16) | 500,000 | 1 |
+| Common word | 15 ms (26) | 14 ms (16) | 293 | 293 |
+| Two words | 32 ms (39) | 29 ms (30) | 2,407 | 2,407 |
+| Word, category and date | 17 ms (23) | 15 ms (18) | 802 | 804 |
+| Word in 5 events | 4,033 ms (10,358) | 11 ms (245) | about 1,000,000 | 0 |
+| Word in no event | 2,964 ms (3,051) | 10 ms (12) | 1,000,000 | 0 |
+| Two letters, in no event | not measured | 2,877 ms (2,933) | not measured | 1,000,000 |
+
+What was slow, and what fixed it:
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Rare words | PostgreSQL walks through the events by date and stops when a page is full. A rare word never fills the page, so it checked every event. | A trigram index on title, venue and city, which finds a word by its groups of three letters |
+| Pages far down the list | Prisma's `cursor` option looks up the last event by its ID, then reads every event before it | Our own cursor holds the date and the ID, so the existing index can start right there |
+
+PostgreSQL still walks by date for common words, because that is cheaper than collecting every match first. Category and date needed no index of their own.
+
+The trigram index takes 90 MB for these events, and has to be updated whenever an event is created or edited.
+
+**Known limit:** the index needs three letters in a row. A search with only one or two letters that match few events still checks everything.
 
 ### Naive booking compared with row locks
 

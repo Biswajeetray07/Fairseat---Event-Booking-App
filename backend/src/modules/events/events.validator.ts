@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cursorSchema } from "./events.cursor.js";
 import { POSTER_TYPES } from "./events.poster.js";
 
 export const MAX_SEATS_PER_EVENT = 5000;
@@ -108,7 +109,7 @@ export const listEventsQuerySchema = z.object({
   /** Only events that start before this moment. */
   before: momentSchema.optional(),
   /** The nextCursor of the previous page. Send the same search along with it. */
-  cursor: z.uuid().optional(),
+  cursor: cursorSchema.optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
