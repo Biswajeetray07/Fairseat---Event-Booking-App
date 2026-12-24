@@ -10,18 +10,21 @@ const STATUS_LOOKS: Record<SeatStatus, SeatLook> = {
   SOLD: "sold",
 };
 
+/** What a screen reader says. */
 const LOOK_NAMES: Record<SeatLook, string> = {
   available: "available",
   selected: "picked by you",
+  "own-hold": "held by you, not paid yet",
+  "own-ticket": "booked by you",
   held: "held by someone",
   sold: "sold",
 };
 
-/** The look, and what a screen reader says about it. Own seats look like picked ones. */
-function appearanceOf(status: SeatStatus, isSelected: boolean, isOwn: boolean) {
-  if (isOwn) return { look: "selected" as const, name: "already yours" };
-  const look = isSelected ? "selected" : STATUS_LOOKS[status];
-  return { look, name: LOOK_NAMES[look] };
+/** Goes by the live status, because the visitor's list of bookings can be a little behind. */
+function lookOf(status: SeatStatus, isSelected: boolean, isOwn: boolean): SeatLook {
+  if (isOwn && status === "HELD") return "own-hold";
+  if (isOwn && status === "SOLD") return "own-ticket";
+  return isSelected ? "selected" : STATUS_LOOKS[status];
 }
 
 interface SeatGridProps {
@@ -82,13 +85,13 @@ export function SeatGrid({
             if (!seat) return null;
 
             const status = seatStatusAt(seat, serverNow);
-            const { look, name } = appearanceOf(status, selectedIds.has(id), ownSeatIds.has(id));
+            const look = lookOf(status, selectedIds.has(id), ownSeatIds.has(id));
             return (
               <SeatButton
                 key={id}
                 id={id}
                 look={look}
-                label={`Row ${seat.rowLabel}, seat ${seat.number}, ${name}`}
+                label={`Row ${seat.rowLabel}, seat ${seat.number}, ${LOOK_NAMES[look]}`}
                 row={rowIndex}
                 column={column}
                 isTabStop={id === tabStopId}

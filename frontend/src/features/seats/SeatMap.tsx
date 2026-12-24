@@ -9,7 +9,9 @@ import type { Connection } from "./useSeatPicker";
 
 const LEGEND: { look: SeatLook; label: string }[] = [
   { look: "available", label: "Available" },
-  { look: "selected", label: "Yours" },
+  { look: "selected", label: "Picked" },
+  { look: "own-hold", label: "Held by you" },
+  { look: "own-ticket", label: "Booked by you" },
   { look: "held", label: "Held" },
   { look: "sold", label: "Sold" },
 ];
