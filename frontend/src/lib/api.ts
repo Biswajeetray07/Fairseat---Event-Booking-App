@@ -1,4 +1,7 @@
-const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
+/** The built app expects the API at its own address. During development, they run on two ports. */
+const API_URL: string =
+  import.meta.env.VITE_API_URL ??
+  (import.meta.env.DEV ? "http://localhost:4000" : window.location.origin);
 
 /** The full address of an API path. Only needed for connections that do not go through api(). */
 export function apiUrl(path: string): string {

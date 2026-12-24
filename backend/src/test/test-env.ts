@@ -25,6 +25,8 @@ export const testEnv = {
   JWT_REFRESH_EXPIRES_IN: "7d",
   OTP_SECRET: "test-only-otp-secret-0123456789abcdef",
   TICKET_SECRET: "test-only-ticket-secret-0123456789abcdef",
+  // The tests must not need a built web app
+  SERVE_WEB_APP: "false",
   // Tests never talk to Stripe, whatever .env says
   PAYMENT_PROVIDER: "fake-pay",
   // The payment tests start their own copy of the fake provider here

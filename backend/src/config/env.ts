@@ -16,6 +16,9 @@ const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(4000),
     CORS_ORIGIN: z.string().default("http://localhost:5173"),
 
+    /** Also serves the built web app from frontend/dist, so both share one address. */
+    SERVE_WEB_APP: flag.default(false),
+
     /** How many proxies sit in front of the API. Leave unset when there are none. */
     TRUST_PROXY: z.coerce.number().int().min(1).optional(),
 

@@ -23,6 +23,8 @@ Create each secret with `node -e "console.log(crypto.randomBytes(32).toString('h
 - API: http://localhost:4000/healthz
 - Test inbox: http://localhost:8025. Every email the app sends locally ends up here.
 
+To run the API and the web app at one address, as they will run online, build the web app with `npm run build` in `frontend/`. Then start the API with `SERVE_WEB_APP=true` and `CORS_ORIGIN=http://localhost:4000`, and open http://localhost:4000.
+
 ## Commands
 
 | Command | What it does |

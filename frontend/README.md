@@ -13,6 +13,8 @@ npm run dev
 
 The app opens at http://localhost:5173. If the API runs at another address, copy `.env.example` to `.env` and change `VITE_API_URL`.
 
+The built app expects the API at its own address. The [backend README](../backend/README.md#set-up) explains how to run both at one address.
+
 ## Commands
 
 | Command | What it does |

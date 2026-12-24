@@ -7,6 +7,7 @@ import { errorMiddleware } from "./middleware/error.middleware.js";
 import { notFound } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { requestMetrics } from "./middleware/request-metrics.js";
+import { serveWebApp } from "./middleware/web-app.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { bookingsRouter, holdsRouter } from "./modules/bookings/bookings.routes.js";
 import { eventsRouter, organizerEventsRouter } from "./modules/events/events.routes.js";
@@ -41,6 +42,9 @@ app.use("/api/events", eventsRouter, seatsRouter, holdsRouter);
 app.use("/api/organizer/events", organizerEventsRouter);
 app.use("/api/bookings", bookingsRouter, paymentsRouter);
 app.use("/api/tickets", ticketsRouter);
+
+// ─── The web app, if it runs at the same address ───
+if (env.SERVE_WEB_APP) app.use(serveWebApp());
 
 // ─── Must stay last ───
 app.use(notFound);
