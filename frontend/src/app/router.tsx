@@ -3,9 +3,12 @@ import { AppLayout } from "../components/layout/AppLayout";
 import { ConfirmEmailPage } from "../features/auth/ConfirmEmailPage";
 import { ForgotPasswordPage } from "../features/auth/ForgotPasswordPage";
 import { GuestOnly } from "../features/auth/GuestOnly";
+import { RequireAuth } from "../features/auth/RequireAuth";
 import { ResetPasswordPage } from "../features/auth/ResetPasswordPage";
 import { SignInPage } from "../features/auth/SignInPage";
 import { SignUpPage } from "../features/auth/SignUpPage";
+import { BookingPage } from "../features/bookings/BookingPage";
+import { EventPage } from "../features/events/EventPage";
 import { EventsPage } from "../features/events/EventsPage";
 import { HomePage } from "../features/home/HomePage";
 import { PrivacyPage } from "../features/legal/PrivacyPage";
@@ -21,6 +24,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <HomePage /> },
       { path: "events", element: <EventsPage /> },
+      { path: "events/:id", element: <EventPage /> },
       { path: "privacy", element: <PrivacyPage /> },
       { path: "terms", element: <TermsPage /> },
       {
@@ -33,6 +37,11 @@ export const router = createBrowserRouter([
           { path: "forgot-password", element: <ForgotPasswordPage /> },
           { path: "reset-password", element: <ResetPasswordPage /> },
         ],
+      },
+      {
+        // Visitors are asked to sign in first, and then come back
+        element: <RequireAuth />,
+        children: [{ path: "bookings/:id", element: <BookingPage /> }],
       },
       { path: "*", element: <NotFoundPage /> },
     ],

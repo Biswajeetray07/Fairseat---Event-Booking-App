@@ -24,6 +24,18 @@ export function formatDateTime(isoDate: string): string {
   return `${dateFormat.format(date)}, ${timeFormat.format(date)}`;
 }
 
+const listFormat = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** For example "C7, C8 and D1" becomes one readable phrase. */
+export function formatList(items: string[]): string {
+  return listFormat.format(items);
+}
+
+/** For example "1 seat" or "3 seats". */
+export function formatCount(count: number, singular: string): string {
+  return `${count} ${singular}${count === 1 ? "" : "s"}`;
+}
+
 /** Time left as minutes and seconds, for example "9:05". */
 export function formatCountdown(milliseconds: number): string {
   const seconds = Math.max(0, Math.ceil(milliseconds / 1000));

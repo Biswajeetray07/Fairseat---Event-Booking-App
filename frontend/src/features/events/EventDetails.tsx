@@ -1,0 +1,72 @@
+import { ArrowLeftIcon, CalendarBlankIcon, MapPinIcon, TicketIcon } from "@phosphor-icons/react";
+import { Badge } from "../../components/ui/Badge";
+import { FormMessage } from "../../components/ui/FormMessage";
+import { TextLink } from "../../components/ui/TextLink";
+import { formatDateTime, formatMoney } from "../../lib/format";
+import { EVENT_CATEGORIES } from "./event-categories";
+import type { EventDetail } from "./events.types";
+
+export type SaleState = "not-open" | "open" | "closed";
+
+/** The top of the event page: what, when, where and for how much. */
+export function EventDetails({ event, sale }: { event: EventDetail; sale: SaleState }) {
+  const { label, icon: CategoryIcon } = EVENT_CATEGORIES[event.category];
+
+  return (
+    <header className="flex flex-col gap-6">
+      <TextLink to="/events" className="body-5 flex items-center gap-1 self-start">
+        <ArrowLeftIcon size={16} aria-hidden="true" />
+        All events
+      </TextLink>
+
+      <div className="flex max-w-3xl flex-col gap-4">
+        <div className="flex">
+          <Badge>
+            <CategoryIcon size={12} aria-hidden="true" />
+            {label}
+          </Badge>
+        </div>
+        <h1 className="heading-4 md:heading-3">{event.title}</h1>
+        <ul className="body-3 flex flex-col gap-x-6 gap-y-2 text-ink-secondary md:flex-row md:flex-wrap">
+          <li className="flex items-center gap-2">
+            <CalendarBlankIcon size={20} className="shrink-0" aria-hidden="true" />
+            {formatDateTime(event.startsAt)}
+          </li>
+          <li className="flex items-center gap-2">
+            <MapPinIcon size={20} className="shrink-0" aria-hidden="true" />
+            {event.venue}, {event.city}
+          </li>
+          <li className="flex items-center gap-2">
+            <TicketIcon size={20} className="shrink-0" aria-hidden="true" />
+            Up to {event.ticketLimit} tickets per person
+          </li>
+        </ul>
+        {event.description && <p className="body-3 text-ink-secondary">{event.description}</p>}
+      </div>
+
+      <ul aria-label="Prices" className="flex flex-wrap gap-2">
+        {event.priceTiers.map((tier) => (
+          <li
+            key={tier.id}
+            className="flex items-baseline gap-2 rounded-xl border border-line px-3 py-2"
+          >
+            <span className="body-5">{tier.name}</span>
+            <span className="body-4 tabular-nums">{formatMoney(tier.price, tier.currency)}</span>
+          </li>
+        ))}
+      </ul>
+
+      {sale === "not-open" && (
+        <FormMessage tone="info">
+          Ticket sales open on {formatDateTime(event.salesOpenAt)}. Until then you can look at the
+          seats, but not pick them.
+        </FormMessage>
+      )}
+      {sale === "closed" && (
+        <FormMessage tone="info">
+          This event has started, so its tickets are no longer on sale.
+        </FormMessage>
+      )}
+    </header>
+  );
+}

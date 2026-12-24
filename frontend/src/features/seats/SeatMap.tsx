@@ -1,0 +1,119 @@
+import { useState } from "react";
+import { Badge } from "../../components/ui/Badge";
+import { cn } from "../../lib/cn";
+import { seatStatusAt, type SeatSection } from "./seat-layout";
+import { SeatGrid } from "./SeatGrid";
+import { SeatMark, type SeatLook } from "./SeatMark";
+import type { Seat } from "./seats.types";
+import type { Connection } from "./useSeatPicker";
+
+const LEGEND: { look: SeatLook; label: string }[] = [
+  { look: "available", label: "Available" },
+  { look: "selected", label: "Your pick" },
+  { look: "held", label: "Held" },
+  { look: "sold", label: "Sold" },
+];
+
+interface SeatMapProps {
+  sections: SeatSection[];
+  seatsById: Map<number, Seat>;
+  /** The price of each tier, ready to show, by tier ID. */
+  tierLabels: Map<string, string>;
+  serverNow: number;
+  selectedIds: ReadonlySet<number>;
+  connection: Connection;
+  canPick: boolean;
+  onToggle: (id: number) => void;
+}
+
+/** The live seat map: a choice of sections, and the seats of the chosen one. */
+export function SeatMap({
+  sections,
+  seatsById,
+  tierLabels,
+  serverNow,
+  selectedIds,
+  connection,
+  canPick,
+  onToggle,
+}: SeatMapProps) {
+  const [sectionIndex, setSectionIndex] = useState(0);
+  const section = sections[Math.min(sectionIndex, sections.length - 1)];
+
+  const availableIn = ({ seatIds }: SeatSection) =>
+    seatIds.filter((id) => {
+      const seat = seatsById.get(id);
+      return seat !== undefined && seatStatusAt(seat, serverNow) === "AVAILABLE";
+    }).length;
+
+  return (
+    <section
+      aria-labelledby="seat-map-title"
+      className="flex min-w-0 flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="seat-map-title" className="heading-6">
+          Choose your seats
+        </h2>
+        {connection === "live" ? (
+          <Badge tone="success">
+            <span className="size-2 rounded-full bg-success" />
+            Live
+          </Badge>
+        ) : (
+          <Badge tone="warning">Reconnecting</Badge>
+        )}
+      </div>
+
+      {sections.length > 1 && (
+        <div className="grid gap-2 sm:grid-cols-3">
+          {sections.map((option, index) => (
+            <button
+              key={option.name}
+              type="button"
+              aria-pressed={option === section}
+              onClick={() => setSectionIndex(index)}
+              className={cn(
+                "flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors hover:bg-surface-subtle",
+                option === section ? "border-ink bg-surface-subtle" : "border-line",
+              )}
+            >
+              <span className="body-4">{option.name}</span>
+              <span className="caption-2 text-ink-secondary">{tierLabels.get(option.tierId)}</span>
+              <span className="caption-5 text-ink-tertiary tabular-nums">
+                {availableIn(option)} of {option.seatIds.length} available
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <ul className="flex flex-wrap gap-x-6 gap-y-2">
+        {LEGEND.map(({ look, label }) => (
+          <li key={look} className="caption-2 flex items-center gap-2 text-ink-secondary">
+            <SeatMark look={look} />
+            {label}
+          </li>
+        ))}
+      </ul>
+
+      {/* Wide sections scroll sideways inside this box, so the page itself never does */}
+      <div className="overflow-x-auto rounded-xl bg-surface-subtle p-4">
+        <div className="mx-auto flex w-max flex-col items-center gap-6 rounded-lg bg-surface p-4">
+          <div className="caption-4 self-stretch rounded-full bg-surface-muted py-1 text-center text-ink-tertiary">
+            Stage
+          </div>
+          <SeatGrid
+            key={section.name}
+            section={section}
+            seatsById={seatsById}
+            serverNow={serverNow}
+            selectedIds={selectedIds}
+            canPick={canPick}
+            onToggle={onToggle}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}

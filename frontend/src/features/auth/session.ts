@@ -46,4 +46,6 @@ export function endSession(queryClient: QueryClient): void {
   setAccessToken(null);
   localStorage.removeItem(HINT_KEY);
   queryClient.setQueryData(sessionQuery.queryKey, null);
+  // The next person on this device must not see the last one's bookings
+  queryClient.removeQueries({ queryKey: ["bookings"] });
 }

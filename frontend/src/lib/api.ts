@@ -1,5 +1,10 @@
 const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:4000";
 
+/** The full address of an API path. Only needed for connections that do not go through api(). */
+export function apiUrl(path: string): string {
+  return new URL(path, API_URL).href;
+}
+
 /** The API answers every request with one of these two shapes. */
 type ApiResponse<T> =
   | { success: true; data: T }

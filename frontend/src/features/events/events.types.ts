@@ -16,6 +16,23 @@ export interface EventSummary {
   currency: string;
 }
 
+export interface PriceTier {
+  id: string;
+  name: string;
+  /** In the smallest unit of the currency. */
+  price: number;
+  currency: string;
+}
+
+export interface EventDetail extends EventSummary {
+  description: string;
+  /** The most tickets one person can have for this event. */
+  ticketLimit: number;
+  seatCount: number;
+  /** Cheapest first. */
+  priceTiers: PriceTier[];
+}
+
 export interface EventPage {
   events: EventSummary[];
   /** Send this back to get the next page. Null on the last page. */
