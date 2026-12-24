@@ -2,9 +2,9 @@
 
 This is the starting point for anyone, human or AI, joining the project. It says what we are building, why, which decisions are settled, and what "done" means at each stage.
 
-- **Status on 2026-12-24:** planning finished, stage 1 design agreed, project setup written.
+- **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). From stage 2, poster storage is done.
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** the rest of the stage 1 code, following the [stage 1 design](docs/stage-1-design.md).
+- **Next step:** the rest of stage 2, starting with event search.
 
 Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
 
@@ -273,7 +273,7 @@ For a returned ticket, the new buyer's `booking_seats` row becomes active only w
 
 Development must cost nothing.
 
-- Use payment test mode for normal checkout, and a **fake payment provider** for load tests and the rush demo, because real providers limit test traffic. Put both behind one `PaymentProvider` interface.
+- Use payment test mode (Stripe's sandbox) for normal checkout, and a **fake payment provider** for load tests and the rush demo, because real providers limit test traffic. Put both behind one `PaymentProvider` interface.
 - Use a local S3-compatible server such as SeaweedFS or Garage, and a local test inbox such as Mailpit.
 - Run large load tests on the laptop only, never against paid or free hosting.
 - Keep secrets in `.env`, which git ignores, and commit only `.env.example`.
@@ -290,7 +290,6 @@ Replace `[X]` only with a measured number.
 | Question | Suggested default |
 |---|---|
 | Final name | Keep FairSeat for now |
-| Real payment provider (does not block stage 1, which starts with the fake one) | Stripe test mode. Check first that you can open an account, as Stripe has limited new sign-ups in India. Razorpay test mode is the fallback. |
 | Currency | INR |
 | Tickets per person per event | 5 |
 | Hold limit | 3 unpaid holds per person per event in 30 minutes |

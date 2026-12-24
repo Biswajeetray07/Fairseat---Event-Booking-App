@@ -1,6 +1,7 @@
 dist
 coverage
 src/generated
+load/.data
 prisma/migrations
 package-lock.json
 *.md

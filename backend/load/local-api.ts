@@ -1,0 +1,67 @@
+import { execSync, spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+
+// Starts the API on this computer for a load test, with a temporary Postgres in Docker.
+// The settings come from local.env.
+
+const START_DATABASE = "docker compose --profile load up -d --wait load-db";
+const REMOVE_DATABASE = "docker compose --profile load rm --stop --force --volumes load-db";
+
+function run(command: string): void {
+  execSync(command, { stdio: "inherit" });
+}
+
+/** Unlike run(), this lets the API in this process keep answering while the command runs. */
+export function runAlongside(command: string): Promise<number | null> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, { stdio: "inherit", shell: true });
+    child.on("error", reject);
+    child.on("exit", resolve);
+  });
+}
+
+/** Creates the buyers and the seat. This also deletes everything from the round before. */
+export async function prepareBuyers(count: number): Promise<void> {
+  const exitCode = await runAlongside(`npx tsx load/prepare.ts ${count}`);
+  if (exitCode !== 0) throw new Error("The buyers could not be created");
+}
+
+/** Returns false if the database contains something that must never happen. */
+export async function checkInvariants(): Promise<boolean> {
+  return (await runAlongside("npx tsx load/check-invariants.ts")) === 0;
+}
+
+async function startApi(baseUrl: string): Promise<void> {
+  await import("../src/server.js");
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const isUp = await fetch(`${baseUrl}/healthz`).then(
+      (res) => res.ok,
+      () => false,
+    );
+    if (isUp) return;
+    await sleep(100);
+  }
+  throw new Error("The API did not start");
+}
+
+/** Runs the test while the API is up, then removes the database and ends this process. */
+export async function withLocalApi(test: () => Promise<boolean>): Promise<never> {
+  const { BASE_URL: baseUrl, DATABASE_URL: databaseUrl } = process.env;
+  if (!baseUrl || new URL(databaseUrl ?? "postgresql://none").hostname !== "localhost") {
+    throw new Error("Start this through its npm script, so it uses the local database");
+  }
+
+  let passed = false;
+  try {
+    run(START_DATABASE);
+    run("npx prisma migrate deploy");
+    await startApi(baseUrl);
+    passed = await test();
+  } catch (error) {
+    console.error(error);
+  } finally {
+    run(REMOVE_DATABASE);
+  }
+  // The API would otherwise keep this process alive
+  process.exit(passed ? 0 : 1);
+}

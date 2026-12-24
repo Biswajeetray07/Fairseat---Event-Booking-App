@@ -265,6 +265,24 @@ What broke on the way there:
 | 757 of 1,000 buyers could not connect | Windows lets only about 230 new connections wait at once. An empty server had the same limit. | Buyers in the test open the event page first, as real ones do, so they are already connected when the sale starts. |
 | 1 of 1,000 requests was cut off | The API closed connections after 5 idle seconds, which can happen just as a request arrives | The API keeps idle connections open for 65 seconds, longer than load balancers usually do |
 
+### Row locks compared with optimistic locking
+
+`npm run load:compare` runs the same rush six times on the same laptop, after a warm-up round that does not count. The two methods take turns. Only the step that takes the seat differs:
+
+- **Row locks** lock the seat first and then check it, so a second buyer waits.
+- **Optimistic locking** checks the seat without a lock, creates the booking, and undoes it if the seat's version has changed in the meantime.
+
+| Method | 95% answered within, per round | Bookings undone per round |
+|---|---|---|
+| Row locks | 7.4 s, 7.0 s, 6.7 s | 0 |
+| Optimistic | 7.1 s, 7.2 s, 6.7 s | 9 |
+
+In every round one buyer got the seat, 999 were told it was taken, and the invariant check found no problems.
+
+There is no clear difference in speed. The API uses 10 database connections, so at most 10 buyers can collide at the same moment, and a quick check turns the others away in both versions. With optimistic locking, 9 of those 10 created a booking that had to be undone.
+
+We keep the row locks. They are just as fast here and do no wasted work. They also make it simpler to give a group all of its seats or none, and to take over seats whose hold has run out, because nothing can change between the check and the booking. This test only covers a rush for a single seat, with one API process.
+
 ### Naive booking compared with row locks
 
 100 buyers asking for the same seat at once, with the API on a laptop and the database on Neon:

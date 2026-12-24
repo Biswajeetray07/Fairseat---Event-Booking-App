@@ -75,5 +75,12 @@ ${tokens.length} buyers wanted the same seat
 
 ${passed ? "PASS: one buyer got the seat, everyone else got a clear answer" : `FAIL: the seat went to ${winners} buyers, and ${count("failed")} requests failed`}
 `,
+    // For compare-locking.ts. The path starts from the folder that k6 was started in.
+    "load/.data/one-seat-result.json": JSON.stringify({
+      gotSeat: winners,
+      refused: count("refused"),
+      failed: count("failed"),
+      p95Ms: p95,
+    }),
   };
 }
