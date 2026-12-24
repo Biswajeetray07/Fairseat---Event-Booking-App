@@ -1,0 +1,37 @@
+const LOCALE = "en-IN";
+
+const dateFormat = new Intl.DateTimeFormat(LOCALE, {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const timeFormat = new Intl.DateTimeFormat(LOCALE, { hour: "numeric", minute: "2-digit" });
+const monthFormat = new Intl.DateTimeFormat(LOCALE, { month: "short" });
+
+/** The API sends money in the smallest unit of the currency, so 150000 is ₹1,500. */
+export function formatMoney(amount: number, currency: string): string {
+  return new Intl.NumberFormat(LOCALE, {
+    style: "currency",
+    currency,
+    minimumFractionDigits: amount % 100 === 0 ? 0 : 2,
+  }).format(amount / 100);
+}
+
+/** For example "Sun, 14 Mar 2027, 7:00 pm", in the visitor's own time zone. */
+export function formatDateTime(isoDate: string): string {
+  const date = new Date(isoDate);
+  return `${dateFormat.format(date)}, ${timeFormat.format(date)}`;
+}
+
+/** Time left as minutes and seconds, for example "9:05". */
+export function formatCountdown(milliseconds: number): string {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+/** The two parts of a calendar tile, for example "Mar" and "14". */
+export function formatDayAndMonth(isoDate: string): { day: number; month: string } {
+  const date = new Date(isoDate);
+  return { day: date.getDate(), month: monthFormat.format(date) };
+}

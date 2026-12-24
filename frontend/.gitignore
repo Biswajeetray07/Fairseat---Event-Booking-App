@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# AI design skills. skills-lock.json records which ones are installed.
+.agents/
+.claude/

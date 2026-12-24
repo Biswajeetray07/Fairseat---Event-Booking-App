@@ -1,0 +1,73 @@
+import { CaretDownIcon } from "@phosphor-icons/react";
+import { Container } from "../../../components/ui/Container";
+import { Reveal } from "../../../components/ui/Reveal";
+
+const QUESTIONS = [
+  {
+    question: "How long are my seats held?",
+    answer:
+      "For 10 minutes from the moment you pick them. The checkout page shows a countdown. When it reaches zero, the seats go back on sale.",
+  },
+  {
+    question: "What if my payment goes through after the hold ran out?",
+    answer:
+      "If nobody else has taken your seats, you still get your tickets. If someone has, the full amount is refunded automatically. You never pay without getting one or the other.",
+  },
+  {
+    question: "Can two people end up with the same seat?",
+    answer:
+      "No. A seat is locked while a booking is saved, and the database refuses a second booking for it. In our load test, 100 buyers asked for one seat at the same moment and exactly 1 got it.",
+  },
+  {
+    question: "How many tickets can I buy?",
+    answer:
+      "Each event has its own limit per person. It is 5 unless the organizer chose another number, and it counts the tickets you already bought for that event.",
+  },
+  {
+    question: "Can I let go of seats I am holding?",
+    answer:
+      "Yes. Release them at checkout and they are free for others right away. To stop people from blocking seats, you can hold seats for one event 3 times in 30 minutes without paying.",
+  },
+  {
+    question: "Do I need an account?",
+    answer:
+      "You can browse events and seat maps without one. You sign in to hold seats, so that the limits apply to everyone in the same way.",
+  },
+  {
+    question: "Where do I find my tickets?",
+    answer:
+      "Under My tickets, as soon as your payment is confirmed. Each ticket shows its seat and a QR code.",
+  },
+  {
+    question: "Is real money involved?",
+    answer:
+      "No. FairSeat is a demo project. Payments go through a test provider that never asks for card details, and the events are made up.",
+  },
+];
+
+export function Faq() {
+  return (
+    <section id="faq" className="scroll-mt-24 py-16">
+      <Container>
+        <Reveal className="grid gap-10 md:grid-cols-12">
+          <h2 className="heading-4 md:heading-3 md:col-span-5">Questions and answers</h2>
+          <div className="flex flex-col gap-2 md:col-span-7">
+            {QUESTIONS.map(({ question, answer }) => (
+              <details key={question} className="group rounded-2xl border border-line bg-surface">
+                <summary className="title-3 flex cursor-pointer list-none items-center justify-between gap-4 rounded-2xl p-4 transition-colors hover:bg-surface-subtle [&::-webkit-details-marker]:hidden">
+                  {question}
+                  <CaretDownIcon
+                    size={16}
+                    aria-hidden="true"
+                    className="shrink-0 text-ink-tertiary transition-transform duration-500 group-open:rotate-180"
+                  />
+                </summary>
+                <p className="body-3 px-4 pb-4 text-ink-secondary">{answer}</p>
+              </details>
+            ))}
+          </div>
+        </Reveal>
+      </Container>
+    </section>
+  );
+}

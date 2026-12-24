@@ -1,111 +1,196 @@
-:root {
-  --text: #6b6375;
-  --text-h: #08060d;
-  --bg: #fff;
-  --border: #e5e4e7;
-  --code-bg: #f4f3ec;
-  --accent: #aa3bff;
-  --accent-bg: rgba(170, 59, 255, 0.1);
-  --accent-border: rgba(170, 59, 255, 0.5);
-  --social-bg: rgba(244, 243, 236, 0.5);
-  --shadow:
-    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+@import "tailwindcss";
 
-  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
-  --mono: ui-monospace, Consolas, monospace;
+/*
+ * The design system. Every colour, font size and animation in the app comes from here.
+ *
+ * Spacing uses only these steps of Tailwind's scale: 0, 0.5, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20
+ * and 24 (so 0 to 96px). Backgrounds are flat, and text is never italic.
+ */
 
-  font: 18px/145% var(--sans);
-  letter-spacing: 0.18px;
-  color-scheme: light dark;
-  color: var(--text);
-  background: var(--bg);
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@theme {
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 
-  @media (max-width: 1024px) {
-    font-size: 16px;
+  /* Colours are named after what they are for, so a new look only changes this list */
+  --color-surface: #ffffff;
+  --color-surface-subtle: #fafafa;
+  --color-surface-muted: #f5f5f5;
+  --color-surface-inverted: #181818;
+
+  --color-line: #e5e5e5;
+  --color-line-strong: #d4d4d4;
+  /* Darker, because the edge of a form field must be easy to see */
+  --color-line-control: #8c8c8c;
+
+  --color-ink: #0a0a0a;
+  --color-ink-secondary: #525252;
+  --color-ink-tertiary: #737373;
+  --color-ink-inverted: #ffffff;
+  --color-ink-inverted-secondary: #a3a3a3;
+
+  --color-action: #0a0a0a;
+  --color-action-hover: #262626;
+
+  /* The one accent colour: links, focus rings and the buyer's own seats */
+  --color-accent: #5b5bd6;
+  --color-accent-subtle: #eeeefb;
+
+  --color-danger: #b91c1c;
+  --color-danger-subtle: #fef2f2;
+  --color-success: #15803d;
+  --color-success-subtle: #f0fdf4;
+  --color-warning: #b45309;
+  --color-warning-subtle: #fffbeb;
+
+  /* Movement slows down as it arrives. Every transition uses this curve by default. */
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 300ms;
+
+  --animate-rise-in: rise-in 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-fade-in: fade-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-skeleton: skeleton 1200ms cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes skeleton {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0.5;
+    }
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --text: #9ca3af;
-    --text-h: #f3f4f6;
-    --bg: #16171d;
-    --border: #2e303a;
-    --code-bg: #1f2028;
-    --accent: #c084fc;
-    --accent-bg: rgba(192, 132, 252, 0.15);
-    --accent-border: rgba(192, 132, 252, 0.5);
-    --social-bg: rgba(47, 48, 58, 0.5);
-    --shadow:
-      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+@layer base {
+  body {
+    @apply bg-surface font-sans text-ink antialiased;
   }
 
-  #social .button-icon {
-    filter: invert(1) brightness(2);
+  /* No single word alone on the last line */
+  h1,
+  h2,
+  h3,
+  h4 {
+    text-wrap: balance;
+  }
+
+  p,
+  li,
+  dd,
+  summary {
+    text-wrap: pretty;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
   }
 }
 
-#root {
-  width: 1126px;
-  max-width: 100%;
-  margin: 0 auto;
-  text-align: center;
-  border-inline: 1px solid var(--border);
-  min-height: 100svh;
-  display: flex;
-  flex-direction: column;
-  box-sizing: border-box;
+/*
+ * Text styles. Every piece of text uses one of these, never a loose size and weight.
+ * Heading: page and section headings. Title: card titles, labels and navigation.
+ * Body: running text. Button: text in buttons. Caption: small print, badges and hints.
+ */
+
+@utility heading-1 {
+  @apply text-6xl font-semibold;
+}
+@utility heading-2 {
+  @apply text-5xl font-semibold;
+}
+@utility heading-3 {
+  @apply text-4xl font-semibold;
+}
+@utility heading-4 {
+  @apply text-3xl font-semibold;
+}
+@utility heading-5 {
+  @apply text-2xl font-semibold;
+}
+@utility heading-6 {
+  @apply text-xl font-semibold;
 }
 
-body {
-  margin: 0;
+@utility title-1 {
+  @apply text-xl font-medium;
+}
+@utility title-2 {
+  @apply text-lg font-medium;
+}
+@utility title-3 {
+  @apply text-base font-medium;
+}
+@utility title-4 {
+  @apply text-sm font-medium;
+}
+@utility title-5 {
+  @apply text-xs font-medium;
 }
 
-h1,
-h2 {
-  font-family: var(--heading);
-  font-weight: 500;
-  color: var(--text-h);
+@utility body-1 {
+  @apply text-base font-semibold;
+}
+@utility body-2 {
+  @apply text-base font-medium;
+}
+@utility body-3 {
+  @apply text-base font-normal;
+}
+@utility body-4 {
+  @apply text-sm font-semibold;
+}
+@utility body-5 {
+  @apply text-sm font-medium;
+}
+@utility body-6 {
+  @apply text-sm font-normal;
 }
 
-h1 {
-  font-size: 56px;
-  letter-spacing: -1.68px;
-  margin: 32px 0;
-  @media (max-width: 1024px) {
-    font-size: 36px;
-    margin: 20px 0;
-  }
+@utility button-lg {
+  @apply text-lg font-semibold;
 }
-h2 {
-  font-size: 24px;
-  line-height: 118%;
-  letter-spacing: -0.24px;
-  margin: 0 0 8px;
-  @media (max-width: 1024px) {
-    font-size: 20px;
-  }
+@utility button-md {
+  @apply text-base font-semibold;
 }
-p {
-  margin: 0;
+@utility button-sm {
+  @apply text-sm font-semibold;
+}
+@utility button-xsm {
+  @apply text-xs font-semibold;
 }
 
-code,
-.counter {
-  font-family: var(--mono);
-  display: inline-flex;
-  border-radius: 4px;
-  color: var(--text-h);
+@utility caption-1 {
+  @apply text-sm font-medium;
 }
-
-code {
-  font-size: 15px;
-  line-height: 135%;
-  padding: 4px 8px;
-  background: var(--code-bg);
+@utility caption-2 {
+  @apply text-sm font-normal;
+}
+@utility caption-3 {
+  @apply text-xs font-semibold;
+}
+@utility caption-4 {
+  @apply text-xs font-medium;
+}
+@utility caption-5 {
+  @apply text-xs font-normal;
 }
