@@ -1,8 +1,10 @@
 # FairSeat
 
+[![Checks](https://github.com/Biswajeetray07/Fairseat---Event-Booking-App/actions/workflows/checks.yml/badge.svg)](https://github.com/Biswajeetray07/Fairseat---Event-Booking-App/actions/workflows/checks.yml)
+
 A web app for buying numbered seats at high-demand live events. Everyone gets a fair chance, a seat is never sold twice, and nobody pays without getting either a ticket or a refund.
 
-**Status:** stage 1 of 5 is in progress. We are building the backend first, then the frontend. Booking is not built yet.
+**Status:** the main journey works from start to finish on a local computer: sign up, pick seats on a live map, pay in Stripe's sandbox, and get tickets or a refund. Organizers can create events and follow their sales. It is not online yet, and no real money ever moves.
 
 The [project brief](PROJECT_BRIEF.md) explains what we are building and why.
 
