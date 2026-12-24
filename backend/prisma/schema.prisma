@@ -1,0 +1,243 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+  // The database URL is set in prisma.config.ts
+}
+
+// Tables have snake_case names. Columns keep their camelCase names, so raw SQL must quote
+// them, for example "tokenHash".
+
+// ─── Auth & Users ───
+
+enum Role {
+  BUYER
+  ORGANIZER
+}
+
+model User {
+  id              String    @id @default(uuid())
+  email           String    @unique
+  passwordHash    String
+  name            String?
+  role            Role      @default(BUYER)
+  isEmailVerified Boolean   @default(false)
+  verifiedAt      DateTime? @db.Timestamptz(3)
+  /// Goes up when every session is revoked, which makes older access tokens invalid
+  tokenVersion    Int       @default(0)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  sessions       Session[]
+  passwordResets PasswordReset[]
+  events         Event[]
+  bookings       Booking[]
+
+  @@map("users")
+}
+
+/// A sign-up waiting for its emailed code. No user exists until the code is verified.
+model PendingRegistration {
+  id            String   @id @default(uuid())
+  email         String
+  passwordHash  String
+  name          String?
+  role          Role     @default(BUYER)
+  tokenHash     String   @unique
+  otpHash       String
+  codeExpiresAt DateTime @db.Timestamptz(3)
+  attempts      Int      @default(0)
+  maxAttempts   Int      @default(5)
+  sentAt        DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([email])
+  @@index([expiresAt])
+  @@map("pending_registrations")
+}
+
+/// One signed-in device. Only the hash of its refresh token is stored.
+model Session {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  userAgent String?
+  ipAddress String?
+  expiresAt DateTime  @db.Timestamptz(3)
+  revokedAt DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model PasswordReset {
+  id          String    @id @default(uuid())
+  userId      String
+  otpHash     String
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  sentAt      DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime  @db.Timestamptz(3)
+  consumedAt  DateTime? @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_resets")
+}
+
+// ─── Events & Seats ───
+
+enum EventCategory {
+  CONCERT
+  COMEDY
+  SPORTS
+  FEST
+}
+
+enum EventStatus {
+  /// Only its organizer can see it, and everything can still change
+  DRAFT
+  /// Everyone can see it, and the seat layout is fixed
+  PUBLISHED
+}
+
+model Event {
+  id          String        @id @default(uuid())
+  organizerId String
+  title       String
+  description String        @default("")
+  category    EventCategory
+  venue       String
+  city        String
+  startsAt    DateTime      @db.Timestamptz(3)
+  salesOpenAt DateTime      @db.Timestamptz(3)
+  status      EventStatus   @default(DRAFT)
+  /// The most tickets one person can have for this event
+  ticketLimit Int           @default(5)
+  createdAt   DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
+
+  organizer  User        @relation(fields: [organizerId], references: [id])
+  priceTiers PriceTier[]
+  seats      Seat[]
+  bookings   Booking[]
+
+  @@index([organizerId])
+  @@index([status, startsAt, id])
+  @@map("events")
+}
+
+model PriceTier {
+  id       String @id @default(uuid())
+  eventId  String
+  name     String
+  /// In the smallest unit of the currency, so paise for INR
+  price    Int
+  currency String @default("INR")
+
+  event Event  @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  seats Seat[]
+
+  @@unique([eventId, name])
+  @@map("price_tiers")
+}
+
+enum SeatStatus {
+  AVAILABLE
+  /// Reserved until holdExpiresAt. After that it counts as available again.
+  HELD
+  SOLD
+}
+
+/// The ID is a number so that every transaction can lock seats in the same order
+model Seat {
+  id               Int        @id @default(autoincrement())
+  eventId          String
+  tierId           String
+  section          String
+  rowLabel         String
+  number           Int
+  status           SeatStatus @default(AVAILABLE)
+  /// The booking that holds or bought this seat
+  currentBookingId String?
+  holdExpiresAt    DateTime?  @db.Timestamptz(3)
+
+  event          Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  tier           PriceTier     @relation(fields: [tierId], references: [id], onDelete: Cascade)
+  currentBooking Booking?      @relation("CurrentBooking", fields: [currentBookingId], references: [id], onDelete: NoAction)
+  bookingSeats   BookingSeat[]
+
+  @@unique([eventId, section, rowLabel, number])
+  @@index([tierId])
+  @@index([currentBookingId])
+  @@map("seats")
+}
+
+// ─── Bookings ───
+
+enum BookingStatus {
+  /// Seats are held and not paid for yet
+  PENDING
+  CONFIRMED
+  /// The hold ran out, and somebody else has taken a seat since
+  EXPIRED
+  /// The buyer released the seats
+  CANCELLED
+}
+
+model Booking {
+  id        String        @id @default(uuid())
+  userId    String
+  eventId   String
+  status    BookingStatus @default(PENDING)
+  /// In the smallest unit of the currency, so paise for INR
+  total     Int
+  /// When the hold runs out
+  expiresAt DateTime      @db.Timestamptz(3)
+  createdAt DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(3)
+
+  user         User          @relation(fields: [userId], references: [id])
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  seats        BookingSeat[]
+  currentSeats Seat[]        @relation("CurrentBooking")
+
+  @@index([userId, eventId])
+  @@index([eventId])
+  @@map("bookings")
+}
+
+/// One seat in one booking. A seat has a row for every booking it was ever part of.
+model BookingSeat {
+  id        String  @id @default(uuid())
+  bookingId String
+  seatId    Int
+  /// What the seat cost when it was booked
+  price     Int
+  /// False once this booking has lost or released the seat
+  active    Boolean @default(true)
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  seat    Seat    @relation(fields: [seatId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, seatId])
+  @@index([seatId])
+  @@map("booking_seats")
+}

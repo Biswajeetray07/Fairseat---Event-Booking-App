@@ -1,0 +1,44 @@
+import cookieParser from "cookie-parser";
+import cors from "cors";
+import express from "express";
+import { corsOptions } from "./config/cors.js";
+import { env } from "./config/env.js";
+import { errorMiddleware } from "./middleware/error.middleware.js";
+import { notFound } from "./middleware/not-found.js";
+import { requestLogger } from "./middleware/request-logger.js";
+import { requestMetrics } from "./middleware/request-metrics.js";
+import { authRouter } from "./modules/auth/auth.routes.js";
+import { bookingsRouter, holdsRouter } from "./modules/bookings/bookings.routes.js";
+import { eventsRouter, organizerEventsRouter } from "./modules/events/events.routes.js";
+import { healthRouter } from "./modules/health/health.routes.js";
+import { metricsRouter } from "./modules/metrics/metrics.routes.js";
+import { seatsRouter } from "./modules/seats/seats.routes.js";
+import { userRouter } from "./modules/user/user.routes.js";
+
+const app = express();
+
+app.disable("x-powered-by");
+// Without a proxy, trusting its headers would let clients fake their address
+if (env.TRUST_PROXY !== undefined) app.set("trust proxy", env.TRUST_PROXY);
+
+// ─── Runs on every request ───
+app.use(requestLogger);
+app.use(requestMetrics);
+app.use(cors(corsOptions));
+app.use(express.json({ limit: "100kb" }));
+app.use(cookieParser());
+
+// ─── Modules ───
+app.use("/healthz", healthRouter);
+app.use("/metrics", metricsRouter);
+app.use("/api/auth", authRouter);
+app.use("/api/users", userRouter);
+app.use("/api/events", eventsRouter, seatsRouter, holdsRouter);
+app.use("/api/organizer/events", organizerEventsRouter);
+app.use("/api/bookings", bookingsRouter);
+
+// ─── Must stay last ───
+app.use(notFound);
+app.use(errorMiddleware);
+
+export default app;

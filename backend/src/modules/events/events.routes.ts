@@ -1,0 +1,23 @@
+import { Router } from "express";
+import { authenticate } from "../../middleware/authenticate.js";
+import { requireRole } from "../../middleware/require-role.js";
+import { validate, validateQuery } from "../../middleware/validate.middleware.js";
+import { eventsController } from "./events.controller.js";
+import { createEventSchema, listEventsQuerySchema, updateEventSchema } from "./events.validator.js";
+
+/** /api/events: open to everyone, published events only. */
+export const eventsRouter = Router();
+
+eventsRouter.get("/", validateQuery(listEventsQuerySchema), eventsController.listUpcoming);
+eventsRouter.get("/:id", eventsController.getPublished);
+
+/** /api/organizer/events: an organizer's own events, drafts included. */
+export const organizerEventsRouter = Router();
+
+organizerEventsRouter.use(authenticate, requireRole("ORGANIZER"));
+
+organizerEventsRouter.get("/", eventsController.listOwn);
+organizerEventsRouter.post("/", validate(createEventSchema), eventsController.create);
+organizerEventsRouter.get("/:id", eventsController.getOwn);
+organizerEventsRouter.patch("/:id", validate(updateEventSchema), eventsController.update);
+organizerEventsRouter.post("/:id/publish", eventsController.publish);

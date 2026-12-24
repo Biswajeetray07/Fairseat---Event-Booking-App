@@ -1,0 +1,56 @@
+import { z } from "zod";
+import { loadEnvFile } from "./load-env-file.js";
+
+const secret = z.string().min(32, "must be at least 32 characters");
+const duration = z.string().regex(/^\d+[smhd]$/, "must look like 15m, 12h or 7d");
+const flag = z.enum(["true", "false"]).transform((value) => value === "true");
+
+const envSchema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    LOG_LEVEL: z
+      .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+      .default("info"),
+    PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+    CORS_ORIGIN: z.string().default("http://localhost:5173"),
+
+    /** How many proxies sit in front of the API. Leave unset when there are none. */
+    TRUST_PROXY: z.coerce.number().int().min(1).optional(),
+
+    DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a Postgres connection URL"),
+    DATABASE_POOL_SIZE: z.coerce.number().int().min(1).default(10),
+
+    JWT_ACCESS_SECRET: secret,
+    JWT_REFRESH_SECRET: secret,
+    JWT_ACCESS_EXPIRES_IN: duration.default("15m"),
+    JWT_REFRESH_EXPIRES_IN: duration.default("7d"),
+    OTP_SECRET: secret,
+
+    RATE_LIMIT_ENABLED: flag.default(true),
+
+    MAIL_HOST: z.string().default("localhost"),
+    MAIL_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+    MAIL_SECURE: flag.default(false),
+    MAIL_USER: z.string().optional(),
+    MAIL_PASS: z.string().optional(),
+    MAIL_FROM: z.string().default("FairSeat <no-reply@fairseat.local>"),
+  })
+  .refine(
+    (env) => new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.OTP_SECRET]).size === 3,
+    "JWT_ACCESS_SECRET, JWT_REFRESH_SECRET and OTP_SECRET must all be different",
+  );
+
+export type Env = z.infer<typeof envSchema>;
+
+/** Checks every setting, so a mistake stops the server at startup with a clear message. */
+export function parseEnv(values: Record<string, string | undefined>): Env {
+  const result = envSchema.safeParse(values);
+  if (!result.success) {
+    throw new Error(`Invalid environment variables:\n${z.prettifyError(result.error)}`);
+  }
+  return result.data;
+}
+
+loadEnvFile();
+
+export const env = parseEnv(process.env);

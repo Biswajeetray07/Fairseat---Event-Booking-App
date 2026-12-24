@@ -1,0 +1,94 @@
+import { z } from "zod";
+
+export const MAX_SEATS_PER_EVENT = 5000;
+
+/** An exact moment with a time zone, such as 2027-03-14T19:00:00+05:30. */
+const momentSchema = z.iso
+  .datetime({ offset: true, error: "Must be a date and time with a time zone" })
+  .transform((value) => new Date(value));
+
+function hasDuplicates(names: string[]): boolean {
+  return new Set(names.map((name) => name.toLowerCase())).size !== names.length;
+}
+
+const priceTierSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  /** In paise, so 150000 is ₹1,500. */
+  price: z.number().int().min(100).max(10_000_000),
+});
+
+const sectionSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  /** The name of one of the price tiers. */
+  tier: z.string().trim(),
+  rows: z.number().int().min(1).max(100),
+  seatsPerRow: z.number().int().min(1).max(100),
+});
+
+/** The organizer describes blocks of seats, and the server creates every seat in them. */
+const layoutSchema = z
+  .object({
+    priceTiers: z.array(priceTierSchema).min(1).max(10),
+    sections: z.array(sectionSchema).min(1).max(50),
+  })
+  .superRefine(({ priceTiers, sections }, ctx) => {
+    const tierNames = priceTiers.map((tier) => tier.name);
+
+    if (hasDuplicates(tierNames)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["priceTiers"],
+        message: "Price tier names must differ",
+      });
+    }
+    if (hasDuplicates(sections.map((section) => section.name))) {
+      ctx.addIssue({ code: "custom", path: ["sections"], message: "Section names must differ" });
+    }
+    sections.forEach((section, index) => {
+      if (!tierNames.includes(section.tier)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["sections", index, "tier"],
+          message: `There is no price tier called "${section.tier}"`,
+        });
+      }
+    });
+
+    const seatCount = sections.reduce((sum, { rows, seatsPerRow }) => sum + rows * seatsPerRow, 0);
+    if (seatCount > MAX_SEATS_PER_EVENT) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["sections"],
+        message: `An event can have at most ${MAX_SEATS_PER_EVENT} seats`,
+      });
+    }
+  });
+
+export type EventLayout = z.infer<typeof layoutSchema>;
+
+export const createEventSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  description: z.string().trim().max(5000).optional(),
+  category: z.enum(["CONCERT", "COMEDY", "SPORTS", "FEST"]),
+  venue: z.string().trim().min(2).max(120),
+  city: z.string().trim().min(2).max(80),
+  startsAt: momentSchema,
+  salesOpenAt: momentSchema,
+  ticketLimit: z.number().int().min(1).max(10).optional(),
+  layout: layoutSchema,
+});
+
+export type CreateEventInput = z.infer<typeof createEventSchema>;
+
+/** Every field is optional. A new layout replaces the old one completely. */
+export const updateEventSchema = createEventSchema.partial();
+
+export type UpdateEventInput = z.infer<typeof updateEventSchema>;
+
+export const listEventsQuerySchema = z.object({
+  /** The nextCursor of the previous page. */
+  cursor: z.uuid().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
+export type ListEventsQuery = z.infer<typeof listEventsQuerySchema>;

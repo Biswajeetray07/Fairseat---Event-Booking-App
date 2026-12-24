@@ -1,0 +1,275 @@
+import { randomUUID } from "node:crypto";
+import request from "supertest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import app from "../../app.js";
+import type { Role } from "../../generated/prisma/client.js";
+import { signAccessToken } from "../../lib/jwt.js";
+import { prisma } from "../../lib/prisma.js";
+import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
+
+// The real app and a real PostgreSQL database. Nothing is mocked.
+
+const TEST_PREFIX = "integ-events-";
+const DAY = 24 * 60 * 60 * 1000;
+const OWN_EVENTS = "/api/organizer/events";
+
+let organizer: string;
+let otherOrganizer: string;
+let buyer: string;
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+
+/** Creates an account and returns its Authorization header. */
+async function createAccount(role: Role): Promise<string> {
+  const user = await prisma.user.create({
+    data: {
+      email: `${TEST_PREFIX}${randomUUID()}@test.local`,
+      passwordHash: "not-used",
+      isEmailVerified: true,
+      role,
+    },
+  });
+  return `Bearer ${signAccessToken({ userId: user.id })}`;
+}
+
+function daysFromNow(days: number): string {
+  return new Date(Date.now() + days * DAY).toISOString();
+}
+
+/** Valid details for a new event with 10 seats. */
+function eventInput(overrides: Record<string, unknown> = {}) {
+  return {
+    title: "Mumbai Nights",
+    category: "CONCERT",
+    venue: "Harbour Arena",
+    city: "Mumbai",
+    startsAt: daysFromNow(30),
+    salesOpenAt: daysFromNow(1),
+    layout: {
+      priceTiers: [
+        { name: "Gold", price: 300_000 },
+        { name: "Silver", price: 150_000 },
+      ],
+      sections: [
+        { name: "Front", tier: "Gold", rows: 1, seatsPerRow: 4 },
+        { name: "Back", tier: "Silver", rows: 2, seatsPerRow: 3 },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+function postEvent(authorization: string, input: Record<string, unknown> = eventInput()) {
+  return request(app).post(OWN_EVENTS).set("Authorization", authorization).send(input);
+}
+
+async function createDraft(overrides?: Record<string, unknown>): Promise<string> {
+  const res = await postEvent(organizer, eventInput(overrides));
+  expect(res.status).toBe(201);
+  return res.body.data.id as string;
+}
+
+function publish(id: string, authorization = organizer) {
+  return request(app).post(`${OWN_EVENTS}/${id}/publish`).set("Authorization", authorization);
+}
+
+function patch(id: string, changes: Record<string, unknown>, authorization = organizer) {
+  return request(app)
+    .patch(`${OWN_EVENTS}/${id}`)
+    .set("Authorization", authorization)
+    .send(changes);
+}
+
+async function deleteTestData(): Promise<void> {
+  const email = { startsWith: TEST_PREFIX };
+  // Also deletes their price tiers and seats
+  await prisma.event.deleteMany({ where: { organizer: { email } } });
+  await prisma.user.deleteMany({ where: { email } });
+}
+
+beforeAll(async () => {
+  assertTestDatabaseSafety();
+  await deleteTestData();
+  organizer = await createAccount("ORGANIZER");
+  otherOrganizer = await createAccount("ORGANIZER");
+  buyer = await createAccount("BUYER");
+}, 30_000);
+
+afterAll(deleteTestData, 30_000);
+
+// ─── Tests ───────────────────────────────────────────────────────────────────
+
+describe("creating an event", { timeout: 30_000 }, () => {
+  it("saves a draft with every seat and its price", async () => {
+    const res = await postEvent(organizer);
+
+    expect(res.status).toBe(201);
+    expect(res.body.data).toMatchObject({
+      title: "Mumbai Nights",
+      status: "DRAFT",
+      ticketLimit: 5,
+      seatCount: 10,
+      startingPrice: 150_000,
+      currency: "INR",
+    });
+
+    const frontSeats = await prisma.seat.findMany({
+      where: { eventId: res.body.data.id, section: "Front" },
+      include: { tier: true },
+      orderBy: { id: "asc" },
+    });
+    expect(frontSeats.map((seat) => `${seat.rowLabel}${seat.number}`)).toEqual([
+      "A1",
+      "A2",
+      "A3",
+      "A4",
+    ]);
+    expect(frontSeats.every((seat) => seat.tier.price === 300_000)).toBe(true);
+  });
+
+  it("saves the largest allowed event", async () => {
+    const id = await createDraft({
+      layout: {
+        priceTiers: [{ name: "All", price: 100_000 }],
+        sections: [{ name: "Floor", tier: "All", rows: 50, seatsPerRow: 100 }],
+      },
+    });
+
+    expect(await prisma.seat.count({ where: { eventId: id } })).toBe(5000);
+  });
+
+  it("is only for signed-in organizers", async () => {
+    expect((await request(app).post(OWN_EVENTS).send(eventInput())).status).toBe(401);
+    expect((await postEvent(buyer)).status).toBe(403);
+  });
+
+  it.each([
+    [
+      "sales that open after the start",
+      { startsAt: daysFromNow(1), salesOpenAt: daysFromNow(2) },
+      "salesOpenAt",
+    ],
+    ["a time without a time zone", { startsAt: "2030-01-01T19:00:00" }, "startsAt"],
+    [
+      "a section with an unknown price tier",
+      {
+        layout: {
+          priceTiers: [{ name: "Gold", price: 300_000 }],
+          sections: [{ name: "Front", tier: "Bronze", rows: 1, seatsPerRow: 1 }],
+        },
+      },
+      "layout.sections.0.tier",
+    ],
+    [
+      "too many seats",
+      {
+        layout: {
+          priceTiers: [{ name: "Gold", price: 300_000 }],
+          sections: [
+            { name: "Front", tier: "Gold", rows: 50, seatsPerRow: 100 },
+            { name: "Back", tier: "Gold", rows: 1, seatsPerRow: 1 },
+          ],
+        },
+      },
+      "layout.sections",
+    ],
+  ])("refuses %s", async (_label, overrides, field) => {
+    const res = await postEvent(organizer, eventInput(overrides));
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.details).toEqual([{ field, message: expect.any(String) }]);
+  });
+});
+
+describe("editing and publishing", { timeout: 30_000 }, () => {
+  it("replaces the seats of a draft when it gets a new layout", async () => {
+    const id = await createDraft();
+
+    const res = await patch(id, {
+      title: "Mumbai Nights 2",
+      layout: {
+        priceTiers: [{ name: "Gold", price: 200_000 }],
+        sections: [{ name: "Front", tier: "Gold", rows: 1, seatsPerRow: 3 }],
+      },
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({
+      title: "Mumbai Nights 2",
+      city: "Mumbai",
+      seatCount: 3,
+      startingPrice: 200_000,
+    });
+  });
+
+  it("checks a changed date against the date that stays the same", async () => {
+    const id = await createDraft();
+
+    const res = await patch(id, { salesOpenAt: daysFromNow(31) });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].field).toBe("salesOpenAt");
+  });
+
+  it("hides a draft from everyone except its organizer", async () => {
+    const id = await createDraft();
+
+    expect((await request(app).get(`/api/events/${id}`)).status).toBe(404);
+    expect((await patch(id, { title: "Stolen" }, otherOrganizer)).status).toBe(404);
+    expect((await publish(id, otherOrganizer)).status).toBe(404);
+
+    const own = await request(app).get(`${OWN_EVENTS}/${id}`).set("Authorization", organizer);
+    expect(own.body.data).toMatchObject({ title: "Mumbai Nights", status: "DRAFT" });
+  });
+
+  it("shows a published event to everyone and refuses further changes", async () => {
+    const id = await createDraft();
+
+    expect((await publish(id)).status).toBe(200);
+    // Publishing again has no extra effect
+    expect((await publish(id)).body.data.status).toBe("PUBLISHED");
+
+    const shown = await request(app).get(`/api/events/${id}`);
+    expect(shown.status).toBe(200);
+    expect(shown.body.data.seatCount).toBe(10);
+
+    const edited = await patch(id, { title: "Too late" });
+    expect(edited.status).toBe(409);
+    expect(edited.body.error.code).toBe("EVENT_PUBLISHED");
+  });
+
+  it("refuses to publish an event that has already started", async () => {
+    const id = await createDraft({ startsAt: daysFromNow(-1), salesOpenAt: daysFromNow(-2) });
+
+    expect((await publish(id)).status).toBe(400);
+  });
+});
+
+describe("browsing events", { timeout: 60_000 }, () => {
+  it("lists published events page by page, soonest first", async () => {
+    const later = await createDraft({ startsAt: daysFromNow(12) });
+    const sooner = await createDraft({ startsAt: daysFromNow(11) });
+    const draft = await createDraft({ startsAt: daysFromNow(10) });
+    await publish(later);
+    await publish(sooner);
+
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const res = await request(app)
+        .get("/api/events")
+        .query({ limit: 1, ...(cursor && { cursor }) });
+      expect(res.status).toBe(200);
+      expect(res.body.data.events.length).toBeLessThanOrEqual(1);
+      seen.push(...res.body.data.events.map((event: { id: string }) => event.id));
+      cursor = res.body.data.nextCursor;
+    } while (cursor);
+
+    expect(seen.filter((id) => id === later || id === sooner)).toEqual([sooner, later]);
+    expect(seen).not.toContain(draft);
+  });
+
+  it("refuses a page size that is too large", async () => {
+    expect((await request(app).get("/api/events").query({ limit: 1000 })).status).toBe(400);
+  });
+});

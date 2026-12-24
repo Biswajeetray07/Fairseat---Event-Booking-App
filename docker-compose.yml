@@ -1,0 +1,10 @@
+name: fairseat
+
+# Local development only. The ports are not reachable from other machines.
+services:
+  # Catches every email the app sends. Read them at http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - '127.0.0.1:1025:1025'
+      - '127.0.0.1:8025:8025'

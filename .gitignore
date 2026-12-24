@@ -1,3 +1,9 @@
+# Prisma client, created by "prisma generate"
+backend/src/generated/
+
+# Sign-ins for load tests, created by "npm run load:prepare"
+backend/load/.data/
+
 # Logs
 logs
 *.log

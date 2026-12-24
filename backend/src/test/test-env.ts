@@ -1,0 +1,31 @@
+import { loadEnvFile } from "../config/load-env-file.js";
+
+loadEnvFile();
+
+/** The same server as DATABASE_URL, but a separate database: "neondb" becomes "neondb_test". */
+function testDatabaseUrl(): string {
+  if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL in .env to run the tests");
+
+  const url = new URL(process.env.DATABASE_URL);
+  if (!url.pathname.endsWith("_test")) url.pathname += "_test";
+  return url.toString();
+}
+
+/**
+ * Settings for every test run. They take priority over .env, so tests never touch the
+ * development database or a real mail server. None of these values are real secrets.
+ */
+export const testEnv = {
+  NODE_ENV: "test",
+  LOG_LEVEL: "silent",
+  DATABASE_URL: testDatabaseUrl(),
+  JWT_ACCESS_SECRET: "test-only-access-secret-0123456789abcdef",
+  JWT_REFRESH_SECRET: "test-only-refresh-secret-0123456789abcdef",
+  JWT_ACCESS_EXPIRES_IN: "15m",
+  JWT_REFRESH_EXPIRES_IN: "7d",
+  OTP_SECRET: "test-only-otp-secret-0123456789abcdef",
+  // Off by default. The rate limit tests switch it on for themselves.
+  RATE_LIMIT_ENABLED: "false",
+  MAIL_USER: "test-mail-user",
+  MAIL_PASS: "test-mail-password",
+};

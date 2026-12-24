@@ -1,0 +1,162 @@
+# FairSeat backend
+
+An Express API written in TypeScript, with PostgreSQL through Prisma.
+
+## Set up
+
+You need Node.js 24 or later, a [Neon](https://neon.tech) database, and Docker for the test inbox.
+
+```sh
+npm install
+cp .env.example .env     # then set DATABASE_URL and the three "change-me" secrets
+npm run mail:up
+npm run db:migrate
+npm run db:seed          # optional: demo accounts and events
+npm run dev
+```
+
+For `DATABASE_URL`, turn connection pooling off in Neon's connection window and copy the direct connection string.
+
+Create each secret with `node -e "console.log(crypto.randomBytes(32).toString('hex'))"`.
+
+- API: http://localhost:4000/healthz
+- Test inbox: http://localhost:8025. Every email the app sends locally ends up here.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Starts the API and reloads on changes |
+| `npm run mail:up` / `npm run mail:down` | Starts or stops the test inbox |
+| `npm run db:migrate` | Creates and applies a migration after `schema.prisma` changes |
+| `npm run db:seed` | Creates demo accounts and three events, and prints the sign-in details. Running it again replaces those events. |
+| `npm run check` | Runs lint, type checks and tests. Needs the database. |
+| `npm run format` | Formats the code |
+| `npm run check:invariants` | Looks in the database for things that must never happen, such as a double booking |
+
+Tests use a second database on the same server, named after the first with `_test` added (`neondb_test`). The test run creates it if it is missing.
+
+## Folders
+
+```
+load/            Load tests
+prisma/          Database schema, migrations and demo data
+src/
+  config/        Environment variables, CORS and mail settings
+  errors/        Error classes that are safe to show to users
+  lib/           Small helpers with no feature logic: JWT, passwords, logging
+  middleware/    Runs before the routes: login check, validation, rate limits
+  modules/       One folder per feature
+  service/       Outside services, such as email
+  templates/     Email content
+  test/          Shared test setup
+  generated/     Prisma client. Created by "npm install", never edited.
+```
+
+Each module follows the same path:
+
+```
+routes → controller → service → repository → database
+```
+
+The validator checks input, and the DTO decides which fields go out. Tests sit next to the code they test.
+
+## Responses
+
+```json
+{ "success": true, "data": {} }
+{ "success": false, "error": { "message": "...", "statusCode": 400 } }
+```
+
+An error can also have `details` (which fields were wrong) and `code` (a name the web app can check).
+
+## Auth endpoints
+
+| Method and path | What it does |
+|---|---|
+| `POST /api/auth/register` | Starts a sign-up and emails a code. `role` is `BUYER` (default) or `ORGANIZER`. |
+| `POST /api/auth/verify` | Checks the code, creates the account and signs in |
+| `POST /api/auth/resend-verification` | Emails a new code |
+| `POST /api/auth/login` | Signs in |
+| `POST /api/auth/refresh` | Swaps the refresh cookie for a new access token |
+| `POST /api/auth/logout` | Signs out this device |
+| `POST /api/auth/forgot-password` | Emails a reset code |
+| `POST /api/auth/reset-password` | Sets a new password and signs out every device |
+| `PATCH /api/auth/change-password` | Changes the password and signs out every device |
+| `GET /api/users/me` | Returns the signed-in user |
+
+Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The refresh token lasts 7 days, in a cookie that JavaScript cannot read.
+
+## Event endpoints
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /api/events?cursor=&limit=` | Anyone | Upcoming published events, soonest first |
+| `GET /api/events/:id` | Anyone | One published event |
+| `GET /api/organizer/events` | Organizer | Their own events, drafts included |
+| `GET /api/organizer/events/:id` | Organizer | One of their own events |
+| `POST /api/organizer/events` | Organizer | Creates a draft with all its seats |
+| `PATCH /api/organizer/events/:id` | Organizer | Changes a draft. A new `layout` replaces every seat. |
+| `POST /api/organizer/events/:id/publish` | Organizer | Makes the event public. It cannot be changed afterwards. |
+
+The organizer describes blocks of seats, and the server creates each seat (5,000 at most). Prices are in paise, so `150000` is ₹1,500.
+
+```json
+{
+  "title": "Mumbai Nights",
+  "category": "CONCERT",
+  "venue": "Harbour Arena",
+  "city": "Mumbai",
+  "startsAt": "2027-03-14T19:00:00+05:30",
+  "salesOpenAt": "2027-02-01T10:00:00+05:30",
+  "layout": {
+    "priceTiers": [
+      { "name": "Gold", "price": 300000 },
+      { "name": "Silver", "price": 150000 }
+    ],
+    "sections": [
+      { "name": "Front", "tier": "Gold", "rows": 5, "seatsPerRow": 20 },
+      { "name": "Back", "tier": "Silver", "rows": 10, "seatsPerRow": 20 }
+    ]
+  }
+}
+```
+
+## Booking endpoints
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /api/events/:id/seats` | Anyone | Every seat of the event, with its ID and status |
+| `POST /api/events/:id/holds` | Signed in | Holds seats for 10 minutes: `{ "seatIds": [101, 102] }`. All of them or none. |
+| `GET /api/bookings/:id` | Owner | One booking |
+| `DELETE /api/bookings/:id` | Owner | Releases unpaid seats early |
+
+| Error code | Status | Meaning |
+|---|---|---|
+| `SEAT_TAKEN` | 409 | Someone else has at least one of the seats. `details` lists which. |
+| `TICKET_LIMIT` | 422 | More seats than one person can have |
+| `SALE_NOT_OPEN` | 403 | Sales have not opened yet |
+| `SALE_CLOSED` | 403 | The event has already started |
+| `BOOKING_CONFIRMED` | 409 | A paid booking cannot be released |
+
+## Load tests
+
+These need [k6](https://grafana.com/docs/k6/latest/set-up/install-k6/). Start the API with `npm start`, then in a second terminal:
+
+```sh
+npm run load:prepare          # 100 buyers, 1 seat. Use "-- 1000" for 1,000 buyers.
+npm run load:one-seat         # every buyer asks for that seat at once
+npm run check:invariants      # looks for double bookings in the database
+```
+
+Prepare again before every run. It deletes only the accounts and events of earlier load tests.
+
+### Results
+
+100 buyers asking for the same seat at once, with the API on a laptop and the database on Neon:
+
+| Version | Buyers who got the seat | 95% answered within |
+|---|---|---|
+| Naive (git tag `naive-booking`) | 100 (should be 1) | 14.4 s |
+
+The naive version checks that a seat is free and then books it, without locking it in between. Every buyer passes the check before the first booking is saved.

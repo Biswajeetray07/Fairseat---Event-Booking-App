@@ -1,0 +1,29 @@
+import { createServer } from "node:http";
+import app from "./app.js";
+import { env } from "./config/env.js";
+import { logger } from "./lib/logger.js";
+import { prisma } from "./lib/prisma.js";
+import { startRetentionCleanup } from "./lib/retention-cleanup.js";
+
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+const server = createServer(app);
+
+server.listen(env.PORT, () => {
+  logger.info(`API listening on http://localhost:${env.PORT}`);
+});
+
+const stopRetentionCleanup = startRetentionCleanup();
+
+/** Lets requests that are already running finish, then closes the database connection. */
+function shutdown(signal: NodeJS.Signals): void {
+  logger.info(`${signal} received, shutting down`);
+  stopRetentionCleanup();
+  setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
+  server.close(() => {
+    void prisma.$disconnect().finally(() => process.exit(0));
+  });
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);

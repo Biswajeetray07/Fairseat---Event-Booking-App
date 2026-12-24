@@ -1,0 +1,45 @@
+import type { BookingStatus } from "../../generated/prisma/client.js";
+import type { BookingRecord } from "./bookings.repository.js";
+
+/** Prices are in the smallest unit of the currency (paise for INR). */
+export interface BookingDTO {
+  id: string;
+  status: BookingStatus;
+  total: number;
+  currency: string;
+  /** When the hold runs out. Only matters while the status is PENDING. */
+  expiresAt: Date;
+  createdAt: Date;
+  event: { id: string; title: string; venue: string; city: string; startsAt: Date };
+  seats: {
+    id: number;
+    section: string;
+    rowLabel: string;
+    number: number;
+    tier: string;
+    price: number;
+  }[];
+}
+
+export function toBookingDTO(booking: BookingRecord, now = new Date()): BookingDTO {
+  // Nothing updates the booking at the moment its hold runs out
+  const holdRanOut = booking.status === "PENDING" && booking.expiresAt <= now;
+
+  return {
+    id: booking.id,
+    status: holdRanOut ? "EXPIRED" : booking.status,
+    total: booking.total,
+    currency: booking.seats[0].seat.tier.currency,
+    expiresAt: booking.expiresAt,
+    createdAt: booking.createdAt,
+    event: booking.event,
+    seats: booking.seats.map(({ price, seat }) => ({
+      id: seat.id,
+      section: seat.section,
+      rowLabel: seat.rowLabel,
+      number: seat.number,
+      tier: seat.tier.name,
+      price,
+    })),
+  };
+}
