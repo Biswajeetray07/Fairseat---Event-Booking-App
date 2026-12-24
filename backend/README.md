@@ -254,7 +254,13 @@ To time event searches, which needs only Docker:
 npm run load:search           # 1,000,000 events. Use "-- 10000" for a quick try.
 ```
 
-It creates the events in the same kind of temporary database and asks the API for eight different searches, one at a time. It prints the times and saves PostgreSQL's query plans in `load/.data/search-plans.txt`.
+It creates the events in the same kind of temporary database and asks the API for nine different searches, one at a time. It prints the times and saves PostgreSQL's query plans in `load/.data/search-plans.txt`.
+
+To see how many requests per second the API can answer while many people browse and search, which needs k6 as well:
+
+```sh
+npm run load:browse           # 1,000,000 events. Use "-- 10000" for a quick try.
+```
 
 ### 1,000 buyers, 1 seat
 
@@ -321,7 +327,22 @@ PostgreSQL still walks by date for common words, because that is cheaper than co
 
 The trigram index takes 90 MB for these events, and has to be updated whenever an event is created or edited.
 
-**Known limit:** the index needs three letters in a row. A search with only one or two letters that match few events still checks everything.
+**Known limit:** the index needs three letters in a row. A search with only one or two letters that match few events still checks everything. So can two common words that never appear together, such as two cities. The API therefore stops any search after 1 second and asks for a different one.
+
+### Many people browsing at once
+
+`npm run load:browse` with 1 million events, on the same laptop. k6, the API and PostgreSQL shared its processor. The API was one process with 10 database connections. Each level ran once, for 20 seconds, after a warm-up.
+
+Half of the requests open one of 20 popular events, 30% load the first page of the list and 20% search. This mix is a guess. The seat map is not part of it. These visitors never stop to read, so each one stands for many real people.
+
+| Visitors at once | Requests per second | Failed | List, 95% within | Event page, 95% within | Search, 95% within | API processor use |
+|---|---|---|---|---|---|---|
+| 1 | 92 | 0 | 10 ms | 10 ms | 27 ms | 37% |
+| 10 | 281 | 0 | 37 ms | 36 ms | 74 ms | 100% |
+| 50 | 310 | 0 | 207 ms | 210 ms | 173 ms | 101% |
+| 200 | 308 | 0 | 781 ms | 775 ms | 457 ms | 99% |
+
+One API process answers about 310 requests per second. More visitors only wait longer. The API's own processor time runs out first (100% is one core), and not the database connections, as we had expected.
 
 ### Naive booking compared with row locks
 

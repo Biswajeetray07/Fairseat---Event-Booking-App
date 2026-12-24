@@ -7,6 +7,7 @@ import {
   UnprocessableError,
 } from "../../errors/app.error.js";
 import { logger } from "../../lib/logger.js";
+import { QueryTooSlowError } from "../../lib/query-time-limit.js";
 import { objectStorage } from "../../service/storage/storage.service.js";
 import { createCursor } from "./events.cursor.js";
 import {
@@ -48,11 +49,22 @@ function alreadyPublishedError(): ConflictError {
   });
 }
 
+/** Not a "busy" error, because sending the same search again would be just as slow. */
+function searchTooSlowError(): UnprocessableError {
+  return new UnprocessableError(
+    "This search took too long. Please try longer words or a different search.",
+    { code: "SEARCH_TOO_SLOW" },
+  );
+}
+
 export class EventsService {
   // ─── For everyone ──────────────────────────────────────────────────────────
 
   async listUpcoming(query: ListEventsQuery): Promise<EventPageDTO> {
-    const rows = await eventsRepository.findUpcoming(query);
+    const rows = await eventsRepository.findUpcoming(query).catch((error: unknown) => {
+      if (error instanceof QueryTooSlowError) throw searchTooSlowError();
+      throw error;
+    });
     const page = rows.slice(0, query.limit);
     const hasMore = rows.length > query.limit;
 

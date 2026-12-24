@@ -1,5 +1,6 @@
 import { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
+import { withQueryTimeLimit } from "../../lib/query-time-limit.js";
 import { buildLayout } from "./events.layout.js";
 import type { EventLayout, ListEventsQuery } from "./events.validator.js";
 
@@ -62,6 +63,8 @@ async function saveLayout(
 
 /** Every word makes the search slower, so the rest of a very long search is ignored. */
 const MAX_SEARCH_WORDS = 8;
+/** Normal searches take a few milliseconds, even with a million events. */
+const SEARCH_LIMIT_MS = 1000;
 
 /** Every word has to appear somewhere: "comedy mumbai" can match a title and a city. */
 function matchesSearch(search: string): Prisma.EventWhereInput[] {
@@ -78,25 +81,33 @@ function matchesSearch(search: string): Prisma.EventWhereInput[] {
 export class EventsRepository {
   // ─── Published events ──────────────────────────────────────────────────────
 
-  /** One page of upcoming events, soonest first, plus one extra row if there are more. */
+  /**
+   * One page of upcoming events, soonest first, plus one extra row if there are more. Throws a
+   * QueryTooSlowError for a search that takes too long.
+   */
   async findUpcoming(query: ListEventsQuery): Promise<EventSummaryRecord[]> {
     const { q = "", category, before, cursor, limit } = query;
 
-    return prisma.event.findMany({
-      where: {
-        status: "PUBLISHED",
-        // Starting at the cursor's date lets the index skip every earlier event. Prisma's own
-        // "cursor" option reads them all first.
-        startsAt: { gt: new Date(), gte: cursor?.startsAt, lt: before },
-        category,
-        AND: matchesSearch(q),
-        // Events that start together with the last one were partly shown already
-        ...(cursor && { OR: [{ startsAt: { gt: cursor.startsAt } }, { id: { gt: cursor.id } }] }),
-      },
-      orderBy: [{ startsAt: "asc" }, { id: "asc" }],
-      take: limit + 1,
-      select: EVENT_SUMMARY,
-    });
+    const findEvents = (db: Prisma.TransactionClient) =>
+      db.event.findMany({
+        where: {
+          status: "PUBLISHED",
+          // Starting at the cursor's date lets the index skip every earlier event. Prisma's own
+          // "cursor" option reads them all first.
+          startsAt: { gt: new Date(), gte: cursor?.startsAt, lt: before },
+          category,
+          AND: matchesSearch(q),
+          // Events that start together with the last one were partly shown already
+          ...(cursor && { OR: [{ startsAt: { gt: cursor.startsAt } }, { id: { gt: cursor.id } }] }),
+        },
+        orderBy: [{ startsAt: "asc" }, { id: "asc" }],
+        take: limit + 1,
+        select: EVENT_SUMMARY,
+      });
+
+    // Without a search the index always finds a page at once. A search with few matches can end
+    // up checking every event, for example one for two different cities.
+    return q || category ? withQueryTimeLimit(SEARCH_LIMIT_MS, findEvents) : findEvents(prisma);
   }
 
   async findPublishedById(id: string): Promise<EventDetailRecord | null> {

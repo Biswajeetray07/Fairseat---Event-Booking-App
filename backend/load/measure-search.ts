@@ -22,6 +22,8 @@ interface Search {
   query: Record<string, string>;
   /** How many events the first page must show, to prove that the search really worked. */
   expected: number;
+  /** With enough events, the API stops this search at its time limit. */
+  mayBeStopped?: boolean;
 }
 
 function readEventCount(): number {
@@ -55,23 +57,35 @@ async function chooseSearches(eventCount: number): Promise<Search[]> {
     { name: `Rare word (${RARE_WORD})`, query: { q: RARE_WORD }, expected: RARE_EVENTS },
     { name: "No match (zzzz)", query: { q: "zzzz" }, expected: 0 },
     // The index works with groups of three letters, so it cannot help here
-    { name: "No match, two letters (qx)", query: { q: "qx" }, expected: 0 },
+    {
+      name: "No match, two letters (qx)",
+      query: { q: "qx" },
+      expected: 0,
+      mayBeStopped: true,
+    },
+    // Both words are common, so PostgreSQL expects to find a page of matches soon
+    {
+      name: "Two cities (mumbai delhi)",
+      query: { q: "mumbai delhi" },
+      expected: 0,
+      mayBeStopped: true,
+    },
   ];
 }
 
-/** Returns how many milliseconds the answer took. */
-async function timeSearch({ name, query, expected }: Search): Promise<number> {
+async function timeSearch({ name, query, expected, mayBeStopped }: Search) {
   const params = new URLSearchParams({ limit: String(PAGE_SIZE), ...query });
   const startedAt = performance.now();
   const res = await fetch(`${process.env.BASE_URL}/api/events?${params.toString()}`);
   const body = (await res.json()) as { data?: { events: unknown[] } };
-  const duration = performance.now() - startedAt;
+  const durationMs = performance.now() - startedAt;
 
+  const wasStopped = res.status === 422;
   const found = body.data?.events.length;
-  if (found !== expected) {
+  if (found !== expected && !(wasStopped && mayBeStopped)) {
     throw new Error(`"${name}" showed ${found} events instead of ${expected} (HTTP ${res.status})`);
   }
-  return duration;
+  return { durationMs, wasStopped };
 }
 
 function median(sorted: number[]): number {
@@ -84,17 +98,18 @@ async function timeAll(searches: Search[]) {
   console.log("\nWarm-up round. It does not count, because nothing is in memory yet.");
   for (const search of searches) await timeSearch(search);
 
-  const times = searches.map((): number[] => []);
+  const answers = searches.map((): Awaited<ReturnType<typeof timeSearch>>[] => []);
   for (let round = 1; round <= ROUNDS; round += 1) {
     console.log(`Round ${round} of ${ROUNDS}`);
-    for (const [index, search] of searches.entries()) times[index].push(await timeSearch(search));
+    for (const [index, search] of searches.entries()) answers[index].push(await timeSearch(search));
   }
 
   return searches.map(({ name, expected }, index) => {
-    const sorted = times[index].toSorted((a, b) => a - b);
+    const sorted = answers[index].map((answer) => answer.durationMs).toSorted((a, b) => a - b);
     return {
       search: name,
       eventsShown: expected,
+      timesStopped: answers[index].filter((answer) => answer.wasStopped).length,
       medianMs: Math.round(median(sorted)),
       slowestMs: Math.round(sorted[sorted.length - 1]),
     };
@@ -114,7 +129,8 @@ async function savePlans(searches: Search[]): Promise<string> {
   await startRecordingPlans();
   const sections: string[] = [];
   for (const search of searches) {
-    sections.push(`=== ${search.name} ===\n\n${await recordPlan(() => timeSearch(search))}\n`);
+    const plan = await recordPlan(() => timeSearch(search));
+    sections.push(`=== ${search.name} ===\n\n${plan ?? "No plan. It was probably stopped."}\n`);
   }
 
   await mkdir(OUTPUT_FOLDER, { recursive: true });

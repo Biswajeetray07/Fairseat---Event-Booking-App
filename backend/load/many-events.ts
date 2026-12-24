@@ -34,7 +34,7 @@ const VENUES = [
   "Riverside Park",
   "Central Auditorium",
 ];
-const CITIES = [
+export const CITIES = [
   "Mumbai",
   "Delhi",
   "Bengaluru",
@@ -73,6 +73,17 @@ async function createHelpers(): Promise<void> {
     CREATE FUNCTION pick(words text[], n int, salt int) RETURNS text LANGUAGE sql IMMUTABLE AS
     $$ SELECT words[1 + scatter(n, salt, cardinality(words))] $$
   `);
+}
+
+/** Gives each of these events 1,000 seats, because an event page counts them. */
+export async function addSeats(eventIds: string[]): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO seats ("eventId", "tierId", section, "rowLabel", number)
+    SELECT t."eventId", t.id, 'Main', 'R' || seat_row, seat_number
+    FROM price_tiers t, generate_series(1, 20) AS seat_row, generate_series(1, 50) AS seat_number
+    WHERE t."eventId" = ANY(${eventIds}::text[])
+  `;
+  await prisma.$executeRawUnsafe("VACUUM ANALYZE seats");
 }
 
 /** Creates published events that start within the next year, each with one price tier. */

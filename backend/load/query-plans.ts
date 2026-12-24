@@ -27,8 +27,11 @@ function readEventPlans(): string[] {
     .filter((entry) => entry.includes("plan:") && /FROM (?:"public"\.)?"events"/.test(entry));
 }
 
-/** Runs the search once and returns how PostgreSQL carried it out. */
-export async function recordPlan(runSearch: () => Promise<unknown>): Promise<string> {
+/**
+ * Runs the search once and returns how PostgreSQL carried it out. Returns null if there is no
+ * plan in the log, which happens when the search was stopped at its time limit.
+ */
+export async function recordPlan(runSearch: () => Promise<unknown>): Promise<string | null> {
   const countBefore = readEventPlans().length;
   await runSearch();
 
@@ -37,5 +40,5 @@ export async function recordPlan(runSearch: () => Promise<unknown>): Promise<str
     if (newPlans.length > 0) return newPlans.join("\n");
     await sleep(250);
   }
-  throw new Error("PostgreSQL did not write a plan to its log");
+  return null;
 }

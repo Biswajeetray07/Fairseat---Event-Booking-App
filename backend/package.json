@@ -29,7 +29,8 @@
     "load:one-seat": "k6 run load/one-seat.js",
     "load:local": "tsx --env-file=load/local.env load/run-local.ts",
     "load:compare": "tsx --env-file=load/local.env load/compare-locking.ts",
-    "load:search": "tsx --env-file=load/local.env load/measure-search.ts"
+    "load:search": "tsx --env-file=load/local.env load/measure-search.ts",
+    "load:browse": "tsx --env-file=load/local.env load/measure-browsing.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",
