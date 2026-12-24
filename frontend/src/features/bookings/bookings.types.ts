@@ -11,6 +11,25 @@ export interface BookedSeat {
   price: number;
 }
 
+export interface Refund {
+  /** DUE and SENDING both mean that the money is on its way back. */
+  status: "DUE" | "SENDING" | "SUCCEEDED";
+  amount: number;
+  reason: "SEATS_LOST" | "BOOKING_CANCELLED" | "AMOUNT_MISMATCH";
+}
+
+export interface Payment {
+  /** PENDING: a checkout page exists, and the buyer may or may not have paid on it yet. */
+  status: "CREATED" | "PENDING" | "SUCCEEDED" | "FAILED";
+  refund: Refund | null;
+}
+
+/** What starting a payment returns. */
+export interface Checkout {
+  /** The payment provider's page, where the buyer pays. */
+  checkoutUrl: string | null;
+}
+
 /** Seats that one person holds or has bought for one event. */
 export interface Booking {
   id: string;
@@ -21,4 +40,6 @@ export interface Booking {
   expiresAt: string;
   event: { id: string; title: string; venue: string; city: string; startsAt: string };
   seats: BookedSeat[];
+  /** Null until the buyer starts to pay. */
+  payment: Payment | null;
 }

@@ -1,5 +1,5 @@
 import { api } from "../../lib/api";
-import type { Booking } from "./bookings.types";
+import type { Booking, Checkout } from "./bookings.types";
 
 /** Holds the seats for 10 minutes. The buyer gets all of them or none. */
 export function holdSeats(eventId: string, seatIds: number[]): Promise<Booking> {
@@ -10,6 +10,14 @@ export function holdSeats(eventId: string, seatIds: number[]): Promise<Booking> 
   });
 }
 
+/** The signed-in user's bookings, newest first. With an event ID, only those for that event. */
+export function fetchBookings(
+  eventId: string | undefined,
+  signal: AbortSignal,
+): Promise<Booking[]> {
+  return api("/api/bookings", { query: { eventId }, auth: true, signal });
+}
+
 export function fetchBooking(id: string, signal: AbortSignal): Promise<Booking> {
   return api(`/api/bookings/${encodeURIComponent(id)}`, { auth: true, signal });
 }
@@ -17,4 +25,16 @@ export function fetchBooking(id: string, signal: AbortSignal): Promise<Booking> 
 /** Gives unpaid seats back, so others can take them at once. */
 export function releaseBooking(id: string): Promise<Booking> {
   return api(`/api/bookings/${encodeURIComponent(id)}`, { method: "DELETE", auth: true });
+}
+
+/**
+ * Asks for a checkout page. Sending the same key again returns the same answer, so a repeated
+ * click or a retry can never start a second payment.
+ */
+export function startPayment(bookingId: string, idempotencyKey: string): Promise<Checkout> {
+  return api(`/api/bookings/${encodeURIComponent(bookingId)}/payment`, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    auth: true,
+  });
 }

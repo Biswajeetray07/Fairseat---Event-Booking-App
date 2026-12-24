@@ -58,6 +58,9 @@ const TRANSACTION_LIMITS = { maxWait: 10_000, timeout: 20_000 };
 /** Every change to a seat must include this, so browsers can tell which message is newer. */
 const NEXT_VERSION = { increment: 1 };
 
+/** Nobody needs more of their history than this on one page. */
+const MAX_LISTED_BOOKINGS = 50;
+
 const FREE_SEAT = {
   status: "AVAILABLE",
   currentBookingId: null,
@@ -169,6 +172,15 @@ export class BookingsRepository {
   /** Includes the owner in the query, so nobody can read another person's booking. */
   async findOwned(id: string, userId: string): Promise<BookingRecord | null> {
     return prisma.booking.findFirst({ where: { id, userId }, select: BOOKING_DETAIL });
+  }
+
+  async findByUser(userId: string, eventId?: string): Promise<BookingRecord[]> {
+    return prisma.booking.findMany({
+      where: { userId, eventId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: MAX_LISTED_BOOKINGS,
+      select: BOOKING_DETAIL,
+    });
   }
 
   // ─── Changes ───────────────────────────────────────────────────────────────

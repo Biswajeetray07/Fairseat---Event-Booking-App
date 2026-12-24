@@ -71,6 +71,13 @@ export class BookingsService {
     return toBookingDTO(booking);
   }
 
+  /** The user's latest bookings, newest first. With an event ID, only the ones for that event. */
+  async listOwn(userId: string, eventId?: string): Promise<BookingDTO[]> {
+    const bookings = await bookingsRepository.findByUser(userId, eventId);
+    const now = new Date();
+    return bookings.map((booking) => toBookingDTO(booking, now));
+  }
+
   async getOwn(id: string, userId: string): Promise<BookingDTO> {
     return toBookingDTO(await this.findOwned(id, userId));
   }

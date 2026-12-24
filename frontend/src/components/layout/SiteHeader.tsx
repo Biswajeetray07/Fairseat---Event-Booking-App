@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link, NavLink } from "react-router";
+import { useSession } from "../../features/auth/auth.hooks";
 import { cn } from "../../lib/cn";
 import { AccountControls } from "./AccountControls";
 import { Logo } from "./Logo";
-import { NAVIGATION, type NavigationLink } from "./navigation";
-
-const DESKTOP_LINK =
-  "title-4 rounded-lg px-3 py-2 text-ink-secondary transition-colors hover:bg-surface-muted hover:text-ink aria-[current=page]:bg-surface-muted aria-[current=page]:text-ink";
+import { DESKTOP_LINK, navigationFor, type NavigationLink } from "./navigation";
 
 const MOBILE_LINK =
   "heading-5 animate-rise-in rounded-xl px-4 py-3 text-ink transition-colors hover:bg-surface-muted aria-[current=page]:bg-surface-muted motion-reduce:animate-fade-in";
@@ -59,6 +57,7 @@ function MenuToggle({ isOpen, onClick }: { isOpen: boolean; onClick: () => void 
 export function SiteHeader() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const closeMenu = () => setIsMenuOpen(false);
+  const links = navigationFor(useSession());
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -86,7 +85,7 @@ export function SiteHeader() {
         <div className="pointer-events-auto flex items-center gap-8 rounded-2xl border border-line bg-surface/80 p-2 backdrop-blur-md md:gap-4">
           <Logo onClick={closeMenu} />
           <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
-            {NAVIGATION.map((link) => (
+            {links.map((link) => (
               <HeaderLink key={link.to} link={link} className={DESKTOP_LINK} />
             ))}
           </nav>
@@ -103,7 +102,7 @@ export function SiteHeader() {
           className="fixed inset-0 z-40 animate-fade-in overflow-y-auto bg-surface/95 backdrop-blur-xl md:hidden"
         >
           <nav aria-label="Main" className="flex flex-col gap-2 px-4 pt-24 pb-8">
-            {NAVIGATION.map((link, index) => (
+            {links.map((link, index) => (
               <HeaderLink
                 key={link.to}
                 link={link}
@@ -115,7 +114,7 @@ export function SiteHeader() {
             <div
               className="animate-rise-in pt-6 motion-reduce:animate-fade-in"
               style={{
-                animationDelay: `${Math.min(NAVIGATION.length * LINK_DELAY_MS, MAX_LINK_DELAY_MS)}ms`,
+                animationDelay: `${Math.min(links.length * LINK_DELAY_MS, MAX_LINK_DELAY_MS)}ms`,
               }}
             >
               <AccountControls layout="menu" onNavigate={closeMenu} />

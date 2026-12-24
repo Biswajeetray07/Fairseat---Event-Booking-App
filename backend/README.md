@@ -131,7 +131,8 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
 | `GET /api/events/:id/seats` | Anyone | Every seat of the event, with its ID and status |
 | `GET /api/events/:id/seats/stream` | Anyone | The same, and then every change as it happens |
 | `POST /api/events/:id/holds` | Signed in | Holds seats for 10 minutes: `{ "seatIds": [101, 102] }`. All of them or none. |
-| `GET /api/bookings/:id` | Owner | One booking |
+| `GET /api/bookings?eventId=` | Signed in | Your latest 50 bookings, newest first. `eventId` is optional. |
+| `GET /api/bookings/:id` | Owner | One booking, with its payment and refund if it has them |
 | `DELETE /api/bookings/:id` | Owner | Releases unpaid seats early |
 | `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
 | `GET /api/tickets` | Signed in | Your tickets, soonest event first |

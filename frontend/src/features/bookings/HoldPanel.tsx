@@ -2,6 +2,7 @@ import { XIcon } from "@phosphor-icons/react";
 import { Link } from "react-router";
 import { Button } from "../../components/ui/Button";
 import { FormMessage } from "../../components/ui/FormMessage";
+import { formatCount } from "../../lib/format";
 import type { HoldProblem } from "./hold-problems";
 
 export const HOLD_PANEL_ID = "hold-panel";
@@ -28,6 +29,8 @@ interface HoldPanelProps {
   /** Something the visitor should know, such as a seat that was just taken. */
   notice?: string;
   problem?: HoldProblem;
+  /** Set when the visitor is already holding seats for this event. */
+  activeHold?: { bookingId: string; seatCount: number };
   button: HoldButton;
   onRemove: (id: number) => void;
 }
@@ -39,6 +42,7 @@ export function HoldPanel({
   ticketLimit,
   notice,
   problem,
+  activeHold,
   button,
   onRemove,
 }: HoldPanelProps) {
@@ -52,7 +56,18 @@ export function HoldPanel({
         Your seats
       </h2>
 
-      {seats.length === 0 ? (
+      {activeHold ? (
+        <FormMessage tone="info">
+          You are holding {formatCount(activeHold.seatCount, "seat")} for this event. Pay for them
+          or release them before you pick others.{" "}
+          <Link
+            to={`/bookings/${activeHold.bookingId}`}
+            className="rounded-sm font-semibold text-ink underline underline-offset-4"
+          >
+            Go to your booking
+          </Link>
+        </FormMessage>
+      ) : seats.length === 0 ? (
         <p className="body-6 text-ink-secondary">
           Pick up to {ticketLimit} seats on the map. Nothing is held until you press the button
           below.

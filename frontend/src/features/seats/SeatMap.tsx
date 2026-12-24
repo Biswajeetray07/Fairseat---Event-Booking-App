@@ -9,7 +9,7 @@ import type { Connection } from "./useSeatPicker";
 
 const LEGEND: { look: SeatLook; label: string }[] = [
   { look: "available", label: "Available" },
-  { look: "selected", label: "Your pick" },
+  { look: "selected", label: "Yours" },
   { look: "held", label: "Held" },
   { look: "sold", label: "Sold" },
 ];
@@ -21,6 +21,8 @@ interface SeatMapProps {
   tierLabels: Map<string, string>;
   serverNow: number;
   selectedIds: ReadonlySet<number>;
+  /** Seats the visitor already holds or has bought. */
+  ownSeatIds: ReadonlySet<number>;
   connection: Connection;
   canPick: boolean;
   onToggle: (id: number) => void;
@@ -33,6 +35,7 @@ export function SeatMap({
   tierLabels,
   serverNow,
   selectedIds,
+  ownSeatIds,
   connection,
   canPick,
   onToggle,
@@ -109,6 +112,7 @@ export function SeatMap({
             seatsById={seatsById}
             serverNow={serverNow}
             selectedIds={selectedIds}
+            ownSeatIds={ownSeatIds}
             canPick={canPick}
             onToggle={onToggle}
           />

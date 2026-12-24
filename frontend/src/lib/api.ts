@@ -33,6 +33,8 @@ interface RequestOptions {
   body?: unknown;
   /** Values that are undefined are left out. */
   query?: Record<string, string | number | undefined>;
+  /** Extra headers, such as an Idempotency-Key. */
+  headers?: Record<string, string>;
   signal?: AbortSignal;
   /** For requests that only work when signed in. */
   auth?: boolean;
@@ -88,7 +90,7 @@ function refreshAccessToken(): Promise<string | null> {
 
 async function send<T>(
   path: string,
-  { method = "GET", body, query = {}, signal }: RequestOptions,
+  { method = "GET", body, query = {}, headers: extraHeaders, signal }: RequestOptions,
   token?: string,
 ): Promise<T> {
   const url = new URL(path, API_URL);
@@ -96,7 +98,7 @@ async function send<T>(
     if (value !== undefined) url.searchParams.set(name, String(value));
   }
 
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...extraHeaders };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 

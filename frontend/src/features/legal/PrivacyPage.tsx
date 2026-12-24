@@ -24,9 +24,9 @@ export function PrivacyPage() {
           days. There are no advertising cookies and no trackers.
         </p>
         <p>
-          Your browser also keeps a few small notes of its own: that you have signed in on this
-          device, a sign up that you started but have not finished yet, and the seats you picked
-          just before you were asked to sign in.
+          Your browser also keeps a few small notes of its own, such as that you have signed in on
+          this device, or the seats you picked just before you were asked to sign in. They are only
+          used to make the site work.
         </p>
       </LegalSection>
 

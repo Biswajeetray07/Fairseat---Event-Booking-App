@@ -1,0 +1,125 @@
+import {
+  ArrowLeftIcon,
+  CalendarBlankIcon,
+  MapPinIcon,
+  TicketIcon,
+  WarningCircleIcon,
+} from "@phosphor-icons/react";
+import { QRCodeSVG } from "qrcode.react";
+import { useParams } from "react-router";
+import { Button } from "../../components/ui/Button";
+import { ButtonLink } from "../../components/ui/ButtonLink";
+import { Container } from "../../components/ui/Container";
+import { Skeleton } from "../../components/ui/Skeleton";
+import { StateMessage } from "../../components/ui/StateMessage";
+import { TextLink } from "../../components/ui/TextLink";
+import { usePageTitle } from "../../hooks/usePageTitle";
+import { ApiError } from "../../lib/api";
+import { formatDateTime, formatMoney } from "../../lib/format";
+import { useTicket } from "./tickets.hooks";
+import type { Ticket } from "./tickets.types";
+
+/** In pixels. Large enough to scan from a phone held at arm's length. */
+const QR_SIZE = 224;
+
+function TicketCard({ ticket }: { ticket: Ticket }) {
+  const { event } = ticket;
+  const facts = [
+    { label: "Section", value: ticket.section },
+    { label: "Row", value: ticket.rowLabel },
+    { label: "Seat", value: String(ticket.number) },
+    { label: ticket.tier, value: formatMoney(ticket.price, ticket.currency) },
+  ];
+
+  return (
+    <article className="flex flex-col gap-6 rounded-3xl border border-line bg-surface p-6">
+      <div className="flex flex-col gap-2">
+        <h1 className="heading-5">{event.title}</h1>
+        <ul className="body-6 flex flex-col gap-1 text-ink-secondary">
+          <li className="flex items-center gap-2">
+            <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
+            {formatDateTime(event.startsAt)}
+          </li>
+          <li className="flex items-center gap-2">
+            <MapPinIcon size={16} className="shrink-0" aria-hidden="true" />
+            {event.venue}, {event.city}
+          </li>
+        </ul>
+      </div>
+
+      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {facts.map(({ label, value }) => (
+          <div key={label} className="flex flex-col gap-1 rounded-xl bg-surface-subtle p-3">
+            <dt className="caption-5 text-ink-tertiary">{label}</dt>
+            <dd className="body-1 tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {/* Like the tear line of a paper ticket */}
+      <div aria-hidden="true" className="border-t border-dashed border-line-strong" />
+
+      <div className="flex flex-col items-center gap-4">
+        {/* Always black on white, because scanners need the contrast */}
+        <div className="rounded-2xl border border-line bg-white p-4">
+          <QRCodeSVG
+            value={ticket.qrCode}
+            size={QR_SIZE}
+            level="M"
+            bgColor="#ffffff"
+            fgColor="#0a0a0a"
+            title="The QR code of this ticket"
+          />
+        </div>
+        <p className="caption-2 max-w-xs text-center text-ink-secondary">
+          Show this code at the entrance. It belongs to this seat only, and it is signed so that
+          nobody can make one up.
+        </p>
+      </div>
+    </article>
+  );
+}
+
+export function TicketPage() {
+  const { id = "" } = useParams();
+  const ticket = useTicket(id);
+  usePageTitle("Your ticket");
+
+  return (
+    <Container className="pt-16">
+      <div className="mx-auto flex max-w-xl flex-col gap-6">
+        <TextLink to="/tickets" className="body-5 flex items-center gap-1 self-start">
+          <ArrowLeftIcon size={16} aria-hidden="true" />
+          All tickets
+        </TextLink>
+
+        {ticket.isPending ? (
+          <div role="status" aria-label="Loading your ticket">
+            <Skeleton className="h-144 rounded-3xl" />
+          </div>
+        ) : ticket.isSuccess ? (
+          <TicketCard ticket={ticket.data} />
+        ) : ticket.error instanceof ApiError && ticket.error.status === 404 ? (
+          <StateMessage
+            icon={TicketIcon}
+            title="This ticket does not exist"
+            description="The link may be wrong, or the ticket may belong to another account."
+            action={<ButtonLink to="/tickets">See your tickets</ButtonLink>}
+          />
+        ) : (
+          <StateMessage
+            role="alert"
+            icon={WarningCircleIcon}
+            title="Your ticket could not be loaded"
+            description={ticket.error.message}
+            action={
+              <Button variant="secondary" onClick={() => void ticket.refetch()}>
+                Try again
+              </Button>
+            }
+          />
+        )}
+      </div>
+    </Container>
+  );
+}

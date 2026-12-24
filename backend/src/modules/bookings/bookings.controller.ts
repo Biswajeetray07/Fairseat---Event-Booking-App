@@ -3,7 +3,7 @@ import { sendSuccess } from "../../lib/response.js";
 import { currentUser } from "../../middleware/authenticate.js";
 import type { BookingDTO } from "./bookings.dto.js";
 import { bookingsService } from "./bookings.service.js";
-import type { HoldSeatsInput } from "./bookings.validator.js";
+import type { HoldSeatsInput, ListBookingsQuery } from "./bookings.validator.js";
 
 type IdRequest = Request<{ id: string }>;
 
@@ -14,6 +14,13 @@ export class BookingsController {
     const { seatIds } = req.body as HoldSeatsInput;
     const booking = await bookingsService.holdSeats(currentUser(req).id, req.params.id, seatIds);
     sendSuccess<BookingDTO>(res, booking, 201);
+  };
+
+  /** GET /api/bookings */
+  listOwn = async (req: Request, res: Response): Promise<void> => {
+    const { eventId } = res.locals.validatedQuery as ListBookingsQuery;
+    const bookings = await bookingsService.listOwn(currentUser(req).id, eventId);
+    sendSuccess<BookingDTO[]>(res, bookings);
   };
 
   /** GET /api/bookings/:id */

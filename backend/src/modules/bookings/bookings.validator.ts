@@ -10,3 +10,10 @@ export const holdSeatsSchema = z.object({
 });
 
 export type HoldSeatsInput = z.infer<typeof holdSeatsSchema>;
+
+export const listBookingsQuerySchema = z.object({
+  /** Only the bookings for this event. */
+  eventId: z.uuid().optional(),
+});
+
+export type ListBookingsQuery = z.infer<typeof listBookingsQuerySchema>;

@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { authenticate } from "../../middleware/authenticate.js";
-import { validate } from "../../middleware/validate.middleware.js";
+import { validate, validateQuery } from "../../middleware/validate.middleware.js";
 import { bookingsController } from "./bookings.controller.js";
-import { holdSeatsSchema } from "./bookings.validator.js";
+import { holdSeatsSchema, listBookingsQuerySchema } from "./bookings.validator.js";
 
 /** /api/events/:id/holds: any signed-in user. */
 export const holdsRouter = Router();
@@ -14,5 +14,6 @@ export const bookingsRouter = Router();
 
 bookingsRouter.use(authenticate);
 
+bookingsRouter.get("/", validateQuery(listBookingsQuerySchema), bookingsController.listOwn);
 bookingsRouter.get("/:id", bookingsController.getOwn);
 bookingsRouter.delete("/:id", bookingsController.cancel);

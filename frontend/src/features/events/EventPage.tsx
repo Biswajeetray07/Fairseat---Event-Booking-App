@@ -12,7 +12,8 @@ import { ApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
 import { formatList, formatMoney } from "../../lib/format";
 import { useSession } from "../auth/auth.hooks";
-import { useHoldSeats } from "../bookings/bookings.hooks";
+import { isActiveHold } from "../bookings/booking-status";
+import { useBookings, useHoldSeats } from "../bookings/bookings.hooks";
 import { describeHoldProblem } from "../bookings/hold-problems";
 import { HOLD_PANEL_ID, HoldPanel, type HoldButton, type PickedSeat } from "../bookings/HoldPanel";
 import { MobileHoldBar } from "../bookings/MobileHoldBar";
@@ -100,8 +101,20 @@ function EventContent({ event }: { event: EventDetail }) {
     notice = `One person can pick at most ${event.ticketLimit} seats for this event.`;
   }
 
+  // ─── What the visitor already has ───
+  const ownBookings = useBookings({ eventId: event.id, enabled: user !== null }).data ?? [];
+  const activeHold = user
+    ? ownBookings.find((booking) => isActiveHold(booking, serverNow))
+    : undefined;
+  const ownSeatIds = new Set(
+    ownBookings
+      .filter((booking) => booking === activeHold || booking.status === "CONFIRMED")
+      .flatMap((booking) => booking.seats.map((seat) => seat.id)),
+  );
+
   // ─── Holding them ───
   const sale = saleStateAt(event, serverNow);
+  const canPick = sale === "open" && !activeHold;
 
   function holdSeats(): void {
     if (!user) {
@@ -129,10 +142,10 @@ function EventContent({ event }: { event: EventDetail }) {
       : user
         ? "Hold seats for 10 minutes"
         : "Sign in to hold seats",
-    isDisabled: pickedSeats.length === 0 || sale !== "open" || isHolding || isSessionLoading,
+    isDisabled: pickedSeats.length === 0 || !canPick || isHolding || isSessionLoading,
     onClick: holdSeats,
   };
-  const showMobileBar = pickedSeats.length > 0;
+  const showMobileBar = pickedSeats.length > 0 && !activeHold;
 
   return (
     <Container className={cn("flex flex-col gap-10 pt-16", showMobileBar && "pb-20 lg:pb-0")}>
@@ -147,8 +160,9 @@ function EventContent({ event }: { event: EventDetail }) {
               tierLabels={tierLabels}
               serverNow={serverNow}
               selectedIds={picker.selectedIds}
+              ownSeatIds={ownSeatIds}
               connection={picker.connection}
-              canPick={sale === "open"}
+              canPick={canPick}
               onToggle={toggleSeat}
             />
           ) : picker.connection === "failed" ? (
@@ -175,6 +189,9 @@ function EventContent({ event }: { event: EventDetail }) {
             ticketLimit={event.ticketLimit}
             notice={notice}
             problem={hold.isError ? describeHoldProblem(hold.error) : undefined}
+            activeHold={
+              activeHold && { bookingId: activeHold.id, seatCount: activeHold.seats.length }
+            }
             button={button}
             onRemove={toggleSeat}
           />

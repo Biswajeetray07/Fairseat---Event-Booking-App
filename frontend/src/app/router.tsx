@@ -8,9 +8,12 @@ import { ResetPasswordPage } from "../features/auth/ResetPasswordPage";
 import { SignInPage } from "../features/auth/SignInPage";
 import { SignUpPage } from "../features/auth/SignUpPage";
 import { BookingPage } from "../features/bookings/BookingPage";
+import { BookingsPage } from "../features/bookings/BookingsPage";
 import { EventPage } from "../features/events/EventPage";
 import { EventsPage } from "../features/events/EventsPage";
 import { HomePage } from "../features/home/HomePage";
+import { TicketPage } from "../features/tickets/TicketPage";
+import { TicketsPage } from "../features/tickets/TicketsPage";
 import { PrivacyPage } from "../features/legal/PrivacyPage";
 import { TermsPage } from "../features/legal/TermsPage";
 import { ErrorPage } from "./ErrorPage";
@@ -41,7 +44,12 @@ export const router = createBrowserRouter([
       {
         // Visitors are asked to sign in first, and then come back
         element: <RequireAuth />,
-        children: [{ path: "bookings/:id", element: <BookingPage /> }],
+        children: [
+          { path: "bookings", element: <BookingsPage /> },
+          { path: "bookings/:id", element: <BookingPage /> },
+          { path: "tickets", element: <TicketsPage /> },
+          { path: "tickets/:id", element: <TicketPage /> },
+        ],
       },
       { path: "*", element: <NotFoundPage /> },
     ],

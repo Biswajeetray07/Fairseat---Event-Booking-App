@@ -65,6 +65,10 @@ function getBooking(id: string, authorization: string) {
   return request(app).get(`/api/bookings/${id}`).set("Authorization", authorization);
 }
 
+function listBookings(authorization: string, query = "") {
+  return request(app).get(`/api/bookings${query}`).set("Authorization", authorization);
+}
+
 function cancel(id: string, authorization: string) {
   return request(app).delete(`/api/bookings/${id}`).set("Authorization", authorization);
 }
@@ -371,6 +375,26 @@ describe("a buyer's booking", { timeout: 30_000 }, () => {
 
     expect((await seatStatuses())[0]).toBe("AVAILABLE");
     expect((await hold(otherBuyer, [seatIds[0]])).status).toBe(201);
+  });
+
+  it("is listed with the buyer's other bookings, newest first", async () => {
+    const newBuyer = (await createAccount("BUYER")).authorization;
+    const otherEvent = await createEvent();
+    const otherSeat = await prisma.seat.findFirstOrThrow({ where: { eventId: otherEvent } });
+    const first = (await hold(newBuyer, [seatIds[0]])).body.data.id;
+    const second = (await hold(newBuyer, [otherSeat.id], otherEvent)).body.data.id;
+    await hold(otherBuyer, [seatIds[1]]);
+
+    const all = await listBookings(newBuyer);
+    expect(all.status).toBe(200);
+    expect(all.body.data.map((booking: { id: string }) => booking.id)).toEqual([second, first]);
+    expect(all.body.data[1]).toMatchObject({ status: "PENDING", total: PRICE, payment: null });
+
+    const forOneEvent = await listBookings(newBuyer, `?eventId=${eventId}`);
+    expect(forOneEvent.body.data.map((booking: { id: string }) => booking.id)).toEqual([first]);
+
+    expect((await listBookings(newBuyer, "?eventId=not-an-id")).status).toBe(400);
+    expect((await request(app).get("/api/bookings")).status).toBe(401);
   });
 
   it("cannot be cancelled once it is paid for", async () => {
