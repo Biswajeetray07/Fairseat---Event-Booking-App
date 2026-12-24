@@ -9,8 +9,12 @@ export const mailTransportOptions: SMTPTransportOptions = {
   host: env.MAIL_HOST,
   port: env.MAIL_PORT,
   secure: env.MAIL_SECURE,
-  // Mailpit needs no login, so credentials are only sent when they are set
-  ...(env.MAIL_USER && { auth: { user: env.MAIL_USER, pass: env.MAIL_PASS } }),
+  // Mailpit needs no login, so credentials are only sent when they are set, and never
+  // without encryption
+  ...(env.MAIL_USER && {
+    auth: { user: env.MAIL_USER, pass: env.MAIL_PASS },
+    requireTLS: !env.MAIL_SECURE,
+  }),
   connectionTimeout: TIMEOUT_MS,
   greetingTimeout: TIMEOUT_MS,
   socketTimeout: TIMEOUT_MS,

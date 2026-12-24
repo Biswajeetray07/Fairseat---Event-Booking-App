@@ -8,7 +8,9 @@ import type { CreateEventInput } from "../src/modules/events/events.validator.js
 // Fills the development database with demo accounts and events. Running it again replaces
 // the demo organizer's events and leaves everyone else's data alone.
 
-const PASSWORD = "Demo-Pass-123";
+/** Everyone can read this one on GitHub, so set DEMO_PASSWORD for a database that is online. */
+const PUBLIC_PASSWORD = "Demo-Pass-123";
+const PASSWORD = process.env.DEMO_PASSWORD ?? PUBLIC_PASSWORD;
 const DAY = 24 * 60 * 60 * 1000;
 
 function daysFromNow(days: number): Date {
@@ -83,8 +85,9 @@ async function saveAccount(email: string, name: string, role: Role, passwordHash
 }
 
 async function seed(): Promise<void> {
-  // The demo password is public, so these accounts must never exist in production
-  if (env.NODE_ENV === "production") throw new Error("Do not seed a production database");
+  if (env.NODE_ENV === "production" && PASSWORD === PUBLIC_PASSWORD) {
+    throw new Error("Set DEMO_PASSWORD to a private password before seeding in production");
+  }
 
   const passwordHash = await hashPassword(PASSWORD);
   const organizer = await saveAccount(
@@ -102,7 +105,8 @@ async function seed(): Promise<void> {
     console.log(`${event.title}: ${event.seatCount} seats`);
   }
 
-  console.log(`\nSign in as ${organizer.email} or ${buyer.email}. Password: ${PASSWORD}`);
+  const shownPassword = PASSWORD === PUBLIC_PASSWORD ? PASSWORD : "the one in DEMO_PASSWORD";
+  console.log(`\nSign in as ${organizer.email} or ${buyer.email}. Password: ${shownPassword}`);
 }
 
 try {

@@ -1,0 +1,73 @@
+# Tells Render how to run FairSeat online: one free server for the API and the web app.
+# There are no secrets in this file. Render asks for every value marked "sync: false", and
+# makes up the ones marked "generateValue: true" itself.
+services:
+  - type: web
+    name: fairseat
+    runtime: node
+    plan: free
+    # The same city as the database
+    region: singapore
+    branch: main
+    # Only goes online after the checks on GitHub have passed
+    autoDeployTrigger: checksPass
+    healthCheckPath: /healthz
+    # The build tools are dev dependencies, which npm leaves out in production unless asked.
+    # The database is updated last, so a failed build changes nothing.
+    buildCommand: >-
+      npm ci --include=dev --prefix frontend &&
+      npm run build --prefix frontend &&
+      npm ci --include=dev --prefix backend &&
+      cd backend && npx prisma migrate deploy
+    # Started without npm in between, so the server hears when Render asks it to stop.
+    # Render sets RENDER_EXTERNAL_URL to the address of the app.
+    startCommand: >-
+      cd backend && CORS_ORIGIN=$RENDER_EXTERNAL_URL exec node --import tsx src/server.ts
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      - key: NODE_ENV
+        value: production
+      - key: SERVE_WEB_APP
+        value: 'true'
+      - key: TRUST_PROXY
+        value: '1'
+
+      # A database of its own, never the one used for development
+      - key: DATABASE_URL
+        sync: false
+
+      - key: JWT_ACCESS_SECRET
+        generateValue: true
+      - key: JWT_REFRESH_SECRET
+        generateValue: true
+      - key: OTP_SECRET
+        generateValue: true
+      - key: TICKET_SECRET
+        generateValue: true
+      # Not used with Stripe, but the API wants it to be set
+      - key: FAKE_PAY_SECRET
+        generateValue: true
+
+      - key: PAYMENT_PROVIDER
+        value: stripe
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+
+      # There is no file storage online yet
+      - key: POSTERS_ENABLED
+        value: 'false'
+
+      # Render's free plan blocks the usual mail ports, but not 2525
+      - key: MAIL_HOST
+        value: smtp-relay.brevo.com
+      - key: MAIL_PORT
+        value: '2525'
+      - key: MAIL_USER
+        sync: false
+      - key: MAIL_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false

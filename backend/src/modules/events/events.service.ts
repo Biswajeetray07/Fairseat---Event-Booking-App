@@ -1,6 +1,8 @@
+import { env } from "../../config/env.js";
 import {
   BadRequestError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   UnprocessableError,
 } from "../../errors/app.error.js";
@@ -116,6 +118,9 @@ export class EventsService {
     contentType: PosterType,
   ): Promise<PosterUploadDTO> {
     await this.findOwned(id, organizerId);
+    if (!env.POSTERS_ENABLED) {
+      throw new ForbiddenError("Posters cannot be uploaded here yet", { code: "POSTERS_OFF" });
+    }
 
     const key = newUploadKey(id, contentType);
     return {

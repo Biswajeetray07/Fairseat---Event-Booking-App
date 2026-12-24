@@ -35,7 +35,8 @@ app.use(cookieParser());
 
 // ─── Modules ───
 app.use("/healthz", healthRouter);
-app.use("/metrics", metricsRouter);
+// Shows how the server is doing inside, which is nobody else's business once it is online
+if (env.NODE_ENV !== "production") app.use("/metrics", metricsRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
 app.use("/api/events", eventsRouter, seatsRouter, holdsRouter);

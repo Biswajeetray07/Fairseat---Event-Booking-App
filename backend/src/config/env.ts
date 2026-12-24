@@ -49,6 +49,8 @@ const envSchema = z
     /** Both sides use it: we prove who we are, and it signs the messages it sends us. */
     FAKE_PAY_SECRET: secret,
 
+    /** Set to false where there is no file storage. Everything else then still works. */
+    POSTERS_ENABLED: flag.default(true),
     /** File storage that speaks Amazon S3's language. Locally: "npm run services:up". */
     STORAGE_ENDPOINT: z.url().default("http://localhost:8333"),
     STORAGE_REGION: z.string().default("us-east-1"),
@@ -78,8 +80,11 @@ const envSchema = z
     "PAYMENT_PROVIDER=stripe also needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET",
   )
   .refine(
-    (env) => env.NODE_ENV !== "production" || env.STORAGE_ACCESS_KEY !== LOCAL_STORAGE_KEY,
-    "Set STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY in production",
+    (env) =>
+      env.NODE_ENV !== "production" ||
+      !env.POSTERS_ENABLED ||
+      env.STORAGE_ACCESS_KEY !== LOCAL_STORAGE_KEY,
+    "Set STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY in production, or POSTERS_ENABLED=false",
   )
   .transform((env) => ({
     ...env,
