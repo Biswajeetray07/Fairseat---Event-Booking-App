@@ -26,6 +26,8 @@ export interface CheckoutRequest {
   description: string;
   /** Where the provider sends the buyer after paying. */
   returnUrl: string;
+  /** When the checkout page should stop accepting money. */
+  expiresAt: Date;
 }
 
 export interface RefundRequest {
@@ -43,6 +45,6 @@ export interface PaymentProvider {
   ): Promise<{ providerPaymentId: string; checkoutUrl: string }>;
   getPayment(providerPaymentId: string): Promise<ProviderPayment>;
   refund(request: RefundRequest): Promise<void>;
-  /** Refuses a message that the provider did not send. */
-  readWebhook(rawBody: Buffer, headers: IncomingHttpHeaders): PaidEvent;
+  /** Refuses a message the provider did not send. Null if it is not about a finished payment. */
+  readWebhook(rawBody: Buffer, headers: IncomingHttpHeaders): PaidEvent | null;
 }

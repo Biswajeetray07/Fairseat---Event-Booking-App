@@ -271,6 +271,8 @@ enum PaymentStatus {
 model Payment {
   id                String        @id @default(uuid())
   bookingId         String        @unique
+  /// Who takes the money, the same names as PAYMENT_PROVIDER. Only that provider knows it.
+  provider          String        @default("fake-pay")
   providerPaymentId String?       @unique
   /// The provider's page where the buyer pays
   checkoutUrl       String?

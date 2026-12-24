@@ -32,6 +32,15 @@ const envSchema = z
 
     RATE_LIMIT_ENABLED: flag.default(true),
 
+    /** Who takes the payments: our own test server, or Stripe's sandbox. */
+    PAYMENT_PROVIDER: z.enum(["fake-pay", "stripe"]).default("fake-pay"),
+    STRIPE_SECRET_KEY: z
+      .string()
+      .startsWith("sk_test_", "must be a sandbox key, because this project never takes real money")
+      .optional(),
+    /** Shown by "npm run stripe:listen". */
+    STRIPE_WEBHOOK_SECRET: z.string().startsWith("whsec_").optional(),
+
     /** The fake payment provider, started with "npm run pay". */
     FAKE_PAY_URL: z.url().default("http://localhost:4100"),
     /** Both sides use it: we prove who we are, and it signs the messages it sends us. */
@@ -59,6 +68,11 @@ const envSchema = z
       new Set([env.JWT_ACCESS_SECRET, env.JWT_REFRESH_SECRET, env.OTP_SECRET, env.TICKET_SECRET])
         .size === 4,
     "JWT_ACCESS_SECRET, JWT_REFRESH_SECRET, OTP_SECRET and TICKET_SECRET must all be different",
+  )
+  .refine(
+    (env) =>
+      env.PAYMENT_PROVIDER !== "stripe" || (env.STRIPE_SECRET_KEY && env.STRIPE_WEBHOOK_SECRET),
+    "PAYMENT_PROVIDER=stripe also needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET",
   )
   .refine(
     (env) => env.NODE_ENV !== "production" || env.STORAGE_ACCESS_KEY !== LOCAL_STORAGE_KEY,

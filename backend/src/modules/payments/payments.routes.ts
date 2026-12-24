@@ -1,4 +1,5 @@
 import express, { Router } from "express";
+import { env } from "../../config/env.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { paymentsController } from "./payments.controller.js";
 
@@ -13,8 +14,9 @@ paymentsRouter.post("/:id/payment", authenticate, paymentsController.start);
  */
 export const webhooksRouter = Router();
 
+// Only the provider in use has an address here: /fake-pay or /stripe
 webhooksRouter.post(
-  "/fake-pay",
+  `/${env.PAYMENT_PROVIDER}`,
   express.raw({ type: "application/json", limit: "100kb" }),
   paymentsController.webhook,
 );

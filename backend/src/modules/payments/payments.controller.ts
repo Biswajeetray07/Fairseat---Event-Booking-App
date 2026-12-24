@@ -20,7 +20,7 @@ export class PaymentsController {
     sendSuccess<PaymentDTO>(res, payment, 201);
   };
 
-  /** POST /api/webhooks/fake-pay */
+  /** POST /api/webhooks/fake-pay or /api/webhooks/stripe */
   webhook = async (req: Request, res: Response): Promise<void> => {
     const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
     await paymentsService.handleWebhook(rawBody, req.headers);

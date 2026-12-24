@@ -1,3 +1,4 @@
+import { env } from "../../config/env.js";
 import type { PaymentStatus, Prisma, RefundReason } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { PAYMENT_CHECK_SECONDS, REFUND_RETRY_SECONDS } from "./payments.constants.js";
@@ -9,6 +10,7 @@ const PAYMENT = {
   currency: true,
   providerPaymentId: true,
   checkoutUrl: true,
+  createdAt: true,
 } satisfies Prisma.PaymentSelect;
 
 export type PaymentRecord = Prisma.PaymentGetPayload<{ select: typeof PAYMENT }>;
@@ -50,7 +52,7 @@ export class PaymentsRepository {
     const { bookingId, amount, currency, now } = payment;
     const nextCheckAt = new Date(now.getTime() + PAYMENT_CHECK_SECONDS * 1000);
     return tx.payment.create({
-      data: { bookingId, amount, currency, nextCheckAt },
+      data: { bookingId, amount, currency, nextCheckAt, provider: env.PAYMENT_PROVIDER },
       select: PAYMENT,
     });
   }
@@ -62,7 +64,11 @@ export class PaymentsRepository {
   ): Promise<PaymentRecord> {
     // The buyer may already have paid, and then the status must stay SUCCEEDED
     await tx.payment.updateMany({ where: { id, status: "CREATED" }, data: { status: "PENDING" } });
-    return tx.payment.update({ where: { id }, data: checkout, select: PAYMENT });
+    return tx.payment.update({
+      where: { id },
+      data: { ...checkout, provider: env.PAYMENT_PROVIDER },
+      select: PAYMENT,
+    });
   }
 
   // ─── After the buyer has paid ──────────────────────────────────────────────
@@ -121,16 +127,20 @@ export class PaymentsRepository {
   // ─── Jobs ──────────────────────────────────────────────────────────────────
   // SKIP LOCKED lets several servers run these at once without taking the same row.
   // Moving the next time forward means that a row is picked up again after a crash.
+  // Payments of another provider are left alone, because the current one does not know them.
 
   async claimDueRefunds(): Promise<ClaimedRefund[]> {
     return prisma.$queryRaw<ClaimedRefund[]>`
       WITH due AS MATERIALIZED (
-        SELECT id
-        FROM refunds
-        WHERE status <> 'SUCCEEDED' AND "nextAttemptAt" <= clock_timestamp()
-        ORDER BY "nextAttemptAt"
+        SELECT r.id
+        FROM refunds r
+        JOIN payments p ON p.id = r."paymentId"
+        WHERE r.status <> 'SUCCEEDED'
+          AND r."nextAttemptAt" <= clock_timestamp()
+          AND p.provider = ${env.PAYMENT_PROVIDER}
+        ORDER BY r."nextAttemptAt"
         LIMIT ${JOB_BATCH_SIZE}::int
-        FOR UPDATE SKIP LOCKED
+        FOR UPDATE OF r SKIP LOCKED
       )
       UPDATE refunds r
       SET status = 'SENDING',
@@ -154,7 +164,9 @@ export class PaymentsRepository {
       WITH due AS MATERIALIZED (
         SELECT id
         FROM payments
-        WHERE status = 'PENDING' AND "nextCheckAt" <= clock_timestamp()
+        WHERE status = 'PENDING'
+          AND "nextCheckAt" <= clock_timestamp()
+          AND provider = ${env.PAYMENT_PROVIDER}
         ORDER BY "nextCheckAt"
         LIMIT ${JOB_BATCH_SIZE}::int
         FOR UPDATE SKIP LOCKED

@@ -39,8 +39,9 @@ export function PrivacyPage() {
 
       <LegalSection title="Payments">
         <p>
-          Payments go through a test provider that is part of this project. It never asks for card
-          details, and no real money moves.
+          Payments run in test mode, and no real money moves. You pay on a page of the payment
+          provider, which can be Stripe. FairSeat never sees or stores what you type there. Please
+          never enter a real card.
         </p>
       </LegalSection>
 

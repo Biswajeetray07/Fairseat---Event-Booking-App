@@ -1,6 +1,12 @@
 /** A payment cannot be started when the hold is about to run out. */
 export const MIN_TIME_LEFT_MS = 60 * 1000;
 
+/**
+ * How long the provider's page accepts money, counted from when the payment was created.
+ * Stripe wants at least 30 minutes from when it is asked, which can be up to 10 minutes later.
+ */
+export const CHECKOUT_LIFETIME_MS = 45 * 60 * 1000;
+
 /** How long an unfinished request keeps its idempotency key. Longer than the request can take. */
 export const KEY_LOCK_MS = 60 * 1000;
 

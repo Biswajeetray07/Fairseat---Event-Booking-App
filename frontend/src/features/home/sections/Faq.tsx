@@ -41,7 +41,7 @@ const QUESTIONS = [
   {
     question: "Is real money involved?",
     answer:
-      "No. FairSeat is a demo project. Payments go through a test provider that never asks for card details, and the events are made up.",
+      "No. FairSeat is a demo project and the events are made up. Payments run in test mode, so only test cards work. Please never enter a real card.",
   },
 ];
 

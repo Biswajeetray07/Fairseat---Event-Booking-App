@@ -15,8 +15,8 @@ export function TermsPage() {
 
       <LegalSection title="No real payments">
         <p>
-          Checkout runs through a test payment provider. It never asks for card details, it takes no
-          money, and so its refunds return no money either.
+          Checkout runs in the test mode of a payment provider. Only test cards work, so please
+          never enter a real one. It takes no money, and so its refunds return no money either.
         </p>
       </LegalSection>
 

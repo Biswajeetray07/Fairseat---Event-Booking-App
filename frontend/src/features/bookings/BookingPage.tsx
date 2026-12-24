@@ -151,8 +151,9 @@ function BookingContent({ booking, hasBeenToCheckout, onCheckoutVisit }: Booking
               {release.isPending ? "Releasing your seats" : "Release these seats"}
             </Button>
             <p className="caption-2 text-ink-tertiary">
-              You pay on a test page. It asks for no card, and no real money moves. Releasing counts
-              as one of the 3 times you can hold seats for an event in 30 minutes without paying.
+              You pay on a test page, and no real money moves. If it asks for a card, use a test
+              card and never a real one. Releasing counts as one of the 3 times you can hold seats
+              for an event in 30 minutes without paying.
             </p>
           </div>
         )}

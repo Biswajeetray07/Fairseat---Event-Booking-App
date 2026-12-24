@@ -14,7 +14,7 @@ import { bookingsRepository, type LockedSeat } from "../bookings/bookings.reposi
 import { seatUpdates } from "../seats/seats.updates.js";
 import { ticketsRepository } from "../tickets/tickets.repository.js";
 import { idempotencyRepository, type KeyedRequest } from "./idempotency.repository.js";
-import { MIN_TIME_LEFT_MS } from "./payments.constants.js";
+import { CHECKOUT_LIFETIME_MS, MIN_TIME_LEFT_MS } from "./payments.constants.js";
 import { toPaymentDTO, type PaymentDTO } from "./payments.dto.js";
 import { paymentsRepository, type PaymentRecord } from "./payments.repository.js";
 
@@ -59,6 +59,7 @@ export class PaymentsService {
   /** Handles a message from the provider. Getting the same message again changes nothing. */
   async handleWebhook(rawBody: Buffer, headers: IncomingHttpHeaders): Promise<void> {
     const event = paymentProvider.readWebhook(rawBody, headers);
+    if (!event) return;
 
     const settled = await bookingsRepository.transaction(async (tx) => {
       const isNew = await paymentsRepository.recordWebhookEvent(tx, event.eventId);
@@ -139,6 +140,7 @@ export class PaymentsService {
         currency,
         description,
         returnUrl: new URL(`/bookings/${bookingId}`, env.CORS_ORIGIN).href,
+        expiresAt: new Date(payment.createdAt.getTime() + CHECKOUT_LIFETIME_MS),
       });
     } catch (err) {
       logger.error({ err, paymentId: id }, "Could not create a checkout");

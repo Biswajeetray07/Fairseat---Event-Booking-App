@@ -28,7 +28,8 @@ Create each secret with `node -e "console.log(crypto.randomBytes(32).toString('h
 | Command | What it does |
 |---|---|
 | `npm run dev` | Starts the API and reloads on changes |
-| `npm run pay` | Starts the fake payment provider. Needed to pay for a booking. |
+| `npm run pay` | Starts the fake payment provider. Needed to pay while `PAYMENT_PROVIDER` is `fake-pay`. |
+| `npm run stripe:listen` | Passes Stripe's messages on to this computer. Needed to pay while `PAYMENT_PROVIDER` is `stripe`. |
 | `npm run services:up` / `npm run services:down` | Starts or stops the test inbox and file storage |
 | `npm run storage:setup` | Creates the bucket for posters, and lets browsers upload to it and everyone read from it. Needed once. |
 | `npm run db:migrate` | Creates and applies a migration after `schema.prisma` changes |
@@ -161,7 +162,7 @@ The event only stores the file's key. `posterUrl` in the answers is `STORAGE_PUB
 | `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
 | `GET /api/tickets` | Signed in | Your tickets, soonest event first |
 | `GET /api/tickets/:id` | Owner | One ticket |
-| `POST /api/webhooks/fake-pay` | Payment provider | Reports a payment. Must be signed. |
+| `POST /api/webhooks/fake-pay` or `/stripe` | Payment provider | Reports a payment. Must be signed. |
 
 | Error code | Status | Meaning |
 |---|---|---|
@@ -206,6 +207,15 @@ Holding seats is one transaction in `bookings.service.ts`:
 If the code ever gets this wrong, a unique index in PostgreSQL still refuses a second active booking for a seat.
 
 Every transaction that changes seats takes its locks in the same order: buyer, seats, bookings, payments. Otherwise two of them could wait for each other forever.
+
+### Payment providers
+
+`PAYMENT_PROVIDER` chooses who takes the payments. The rest of the code only knows the `PaymentProvider` interface in `src/service/payment/`.
+
+- **`fake-pay`** (the default) is our own small server. Tests and load tests always use it, because it can repeat, delay or lose its messages on purpose.
+- **`stripe`** uses Stripe's hosted checkout page in a sandbox. The API refuses to start with a key that is not a sandbox key, so real money can never move.
+
+To use Stripe, install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and run `stripe login`. Set `STRIPE_SECRET_KEY` in `.env`, run `npm run stripe:listen`, and copy the `whsec_...` value it shows into `STRIPE_WEBHOOK_SECRET`. Pay with the test card `4000 0035 6000 0008`, any future date and any CVC.
 
 ### How every payment ends in tickets or a refund
 
