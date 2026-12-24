@@ -31,6 +31,13 @@ export function formatList(items: string[]): string {
   return listFormat.format(items);
 }
 
+const numberFormat = new Intl.NumberFormat(LOCALE);
+
+/** With separators between the thousands, for example "5,000". */
+export function formatNumber(value: number): string {
+  return numberFormat.format(value);
+}
+
 /** For example "1 seat" or "3 seats". */
 export function formatCount(count: number, singular: string): string {
   return `${count} ${singular}${count === 1 ? "" : "s"}`;

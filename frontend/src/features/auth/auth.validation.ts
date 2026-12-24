@@ -1,5 +1,3 @@
-import { ApiError } from "../../lib/api";
-
 // The same rules as the API, checked in the browser first so mistakes show up at once.
 
 export type FieldErrors<Field extends string> = Partial<Record<Field, string>>;
@@ -38,23 +36,4 @@ export function hasErrors(errors: FieldErrors<string>): boolean {
 /** Keeps only digits, so a code pasted with spaces still works. */
 export function onlyDigits(value: string): string {
   return value.replace(/\D/g, "").slice(0, 6);
-}
-
-/** The fields the API refused, if it refused the request for that reason. */
-export function serverFieldErrors(error: unknown): Record<string, string> {
-  if (!(error instanceof ApiError) || !Array.isArray(error.details)) return {};
-
-  const errors: Record<string, string> = {};
-  for (const detail of error.details as { field?: unknown; message?: unknown }[]) {
-    if (typeof detail?.field === "string" && typeof detail.message === "string") {
-      errors[detail.field] = detail.message;
-    }
-  }
-  return errors;
-}
-
-/** The message for a failed request. Some statuses get wording of our own. */
-export function errorMessage(error: unknown, byStatus: Record<number, string> = {}): string {
-  if (error instanceof ApiError && byStatus[error.status]) return byStatus[error.status];
-  return error instanceof Error ? error.message : "Something went wrong. Please try again.";
 }

@@ -19,5 +19,6 @@ organizerEventsRouter.use(authenticate, requireRole("ORGANIZER"));
 organizerEventsRouter.get("/", eventsController.listOwn);
 organizerEventsRouter.post("/", validate(createEventSchema), eventsController.create);
 organizerEventsRouter.get("/:id", eventsController.getOwn);
+organizerEventsRouter.get("/:id/stats", eventsController.getStats);
 organizerEventsRouter.patch("/:id", validate(updateEventSchema), eventsController.update);
 organizerEventsRouter.post("/:id/publish", eventsController.publish);

@@ -7,16 +7,15 @@ import { TextField } from "../../components/ui/TextField";
 import { TextLink } from "../../components/ui/TextLink";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
+import { errorMessage, serverFieldErrors } from "../../lib/api-errors";
 import { AccountTypeField } from "./AccountTypeField";
 import { useSignUp } from "./auth.hooks";
 import type { AccountType } from "./auth.types";
 import {
   emailError,
-  errorMessage,
   hasErrors,
   nameError,
   newPasswordError,
-  serverFieldErrors,
   type FieldErrors,
 } from "./auth.validation";
 import { AuthPage } from "./AuthPage";

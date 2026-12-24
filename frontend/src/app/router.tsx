@@ -14,6 +14,11 @@ import { EventsPage } from "../features/events/EventsPage";
 import { HomePage } from "../features/home/HomePage";
 import { TicketPage } from "../features/tickets/TicketPage";
 import { TicketsPage } from "../features/tickets/TicketsPage";
+import { CreateEventPage } from "../features/organizer/CreateEventPage";
+import { EditEventPage } from "../features/organizer/EditEventPage";
+import { OrganizerEventPage } from "../features/organizer/OrganizerEventPage";
+import { OrganizerEventsPage } from "../features/organizer/OrganizerEventsPage";
+import { RequireOrganizer } from "../features/organizer/RequireOrganizer";
 import { PrivacyPage } from "../features/legal/PrivacyPage";
 import { TermsPage } from "../features/legal/TermsPage";
 import { ErrorPage } from "./ErrorPage";
@@ -49,6 +54,15 @@ export const router = createBrowserRouter([
           { path: "bookings/:id", element: <BookingPage /> },
           { path: "tickets", element: <TicketsPage /> },
           { path: "tickets/:id", element: <TicketPage /> },
+          {
+            element: <RequireOrganizer />,
+            children: [
+              { path: "organizer", element: <OrganizerEventsPage /> },
+              { path: "organizer/events/new", element: <CreateEventPage /> },
+              { path: "organizer/events/:id", element: <OrganizerEventPage /> },
+              { path: "organizer/events/:id/edit", element: <EditEventPage /> },
+            ],
+          },
         ],
       },
       { path: "*", element: <NotFoundPage /> },

@@ -1,4 +1,4 @@
-import type { EventDetailRecord, EventSummaryRecord } from "./events.repository.js";
+import type { EventDetailRecord, EventSummaryRecord, TierSales } from "./events.repository.js";
 
 /** An event in a list. Prices are in the smallest unit of the currency (paise for INR). */
 export interface EventSummaryDTO {
@@ -50,5 +50,46 @@ export function toEventDetailDTO(event: EventDetailRecord): EventDetailDTO {
     ticketLimit: event.ticketLimit,
     seatCount: event._count.seats,
     priceTiers: event.priceTiers,
+  };
+}
+
+interface SalesDTO {
+  seatCount: number;
+  soldCount: number;
+  /** Held right now and not paid for yet. */
+  heldCount: number;
+  availableCount: number;
+  /** From confirmed bookings only, in the smallest unit of the currency. */
+  revenue: number;
+}
+
+/** How an event is selling, in total and for each price tier (most expensive first). */
+export interface EventStatsDTO extends SalesDTO {
+  currency: string;
+  tiers: (SalesDTO & { tierId: string; name: string; price: number })[];
+}
+
+export function toEventStatsDTO(sales: TierSales[]): EventStatsDTO {
+  const tiers = sales.map((tier) => ({
+    tierId: tier.tierId,
+    name: tier.name,
+    price: tier.price,
+    seatCount: tier.seatCount,
+    soldCount: tier.soldCount,
+    heldCount: tier.heldCount,
+    availableCount: tier.seatCount - tier.soldCount - tier.heldCount,
+    revenue: tier.revenue,
+  }));
+  const sum = (count: (tier: (typeof tiers)[number]) => number) =>
+    tiers.reduce((total, tier) => total + count(tier), 0);
+
+  return {
+    currency: sales[0]?.currency ?? "INR",
+    seatCount: sum((tier) => tier.seatCount),
+    soldCount: sum((tier) => tier.soldCount),
+    heldCount: sum((tier) => tier.heldCount),
+    availableCount: sum((tier) => tier.availableCount),
+    revenue: sum((tier) => tier.revenue),
+    tiers,
   };
 }

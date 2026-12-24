@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { sendSuccess } from "../../lib/response.js";
 import { currentUser } from "../../middleware/authenticate.js";
-import type { EventDetailDTO, EventPageDTO, EventSummaryDTO } from "./events.dto.js";
+import type { EventDetailDTO, EventPageDTO, EventStatsDTO, EventSummaryDTO } from "./events.dto.js";
 import { eventsService } from "./events.service.js";
 import type { ListEventsQuery } from "./events.validator.js";
 
@@ -29,6 +29,12 @@ export class EventsController {
   getOwn = async (req: EventRequest, res: Response): Promise<void> => {
     const event = await eventsService.getOwn(req.params.id, currentUser(req).id);
     sendSuccess<EventDetailDTO>(res, event);
+  };
+
+  /** GET /api/organizer/events/:id/stats */
+  getStats = async (req: EventRequest, res: Response): Promise<void> => {
+    const stats = await eventsService.getStats(req.params.id, currentUser(req).id);
+    sendSuccess<EventStatsDTO>(res, stats);
   };
 
   /** POST /api/organizer/events */

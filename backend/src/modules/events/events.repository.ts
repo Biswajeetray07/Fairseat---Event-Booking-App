@@ -29,6 +29,20 @@ const EVENT_DETAIL = {
 export type EventSummaryRecord = Prisma.EventGetPayload<{ select: typeof EVENT_SUMMARY }>;
 export type EventDetailRecord = Prisma.EventGetPayload<{ select: typeof EVENT_DETAIL }>;
 
+/** What one price tier of an event has sold so far. */
+export interface TierSales {
+  tierId: string;
+  name: string;
+  price: number;
+  currency: string;
+  seatCount: number;
+  soldCount: number;
+  /** Seats that someone is holding right now and has not paid for yet. */
+  heldCount: number;
+  /** From confirmed bookings only, in the smallest unit of the currency. */
+  revenue: number;
+}
+
 type EventFields = Omit<Prisma.EventUncheckedCreateInput, "organizerId" | "status">;
 type EventChanges = Omit<Prisma.EventUpdateManyMutationInput, "status">;
 
@@ -84,6 +98,29 @@ export class EventsRepository {
 
   async findOwned(id: string, organizerId: string): Promise<EventDetailRecord | null> {
     return prisma.event.findFirst({ where: { id, organizerId }, select: EVENT_DETAIL });
+  }
+
+  /** Most expensive tier first. A seat has at most one active booking, so nothing counts twice. */
+  async findSalesByTier(eventId: string): Promise<TierSales[]> {
+    const tiers = await prisma.$queryRaw<(Omit<TierSales, "revenue"> & { revenue: bigint })[]>`
+      SELECT t.id AS "tierId", t.name, t.price, t.currency,
+        COUNT(s.id)::int AS "seatCount",
+        COUNT(s.id) FILTER (WHERE s.status = 'SOLD')::int AS "soldCount",
+        COUNT(s.id) FILTER (
+          WHERE s.status = 'HELD' AND s."holdExpiresAt" > clock_timestamp()
+        )::int AS "heldCount",
+        COALESCE(SUM(bs.price) FILTER (WHERE b.status = 'CONFIRMED'), 0) AS revenue
+      FROM price_tiers t
+      JOIN seats s ON s."tierId" = t.id
+      LEFT JOIN booking_seats bs ON bs."seatId" = s.id AND bs.active
+      LEFT JOIN bookings b ON b.id = bs."bookingId"
+      WHERE t."eventId" = ${eventId}
+      GROUP BY t.id
+      ORDER BY t.price DESC, t.name
+    `;
+    // PostgreSQL adds up into a 64-bit number, which JSON cannot hold. These sums are far
+    // below the size where a normal number stops being exact.
+    return tiers.map((tier) => ({ ...tier, revenue: Number(tier.revenue) }));
   }
 
   /** Saves the event with all its seats, or nothing at all. */

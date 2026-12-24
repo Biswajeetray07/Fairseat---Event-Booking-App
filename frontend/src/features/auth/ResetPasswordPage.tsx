@@ -6,12 +6,12 @@ import { PasswordField } from "../../components/ui/PasswordField";
 import { TextField } from "../../components/ui/TextField";
 import { TextLink } from "../../components/ui/TextLink";
 import { usePageTitle } from "../../hooks/usePageTitle";
+import { errorMessage } from "../../lib/api-errors";
 import { useResetPassword } from "./auth.hooks";
 import { emailFrom } from "./auth.navigation";
 import {
   codeError,
   emailError,
-  errorMessage,
   hasErrors,
   newPasswordError,
   onlyDigits,

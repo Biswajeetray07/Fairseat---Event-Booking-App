@@ -46,7 +46,8 @@ export function endSession(queryClient: QueryClient): void {
   setAccessToken(null);
   localStorage.removeItem(HINT_KEY);
   queryClient.setQueryData(sessionQuery.queryKey, null);
-  // The next person on this device must not see the last one's bookings and tickets
+  // The next person on this device must not see what belonged to the last one
   queryClient.removeQueries({ queryKey: ["bookings"] });
   queryClient.removeQueries({ queryKey: ["tickets"] });
+  queryClient.removeQueries({ queryKey: ["organizer"] });
 }

@@ -97,6 +97,7 @@ Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The 
 | `GET /api/events/:id` | Anyone | One published event |
 | `GET /api/organizer/events` | Organizer | Their own events, drafts included |
 | `GET /api/organizer/events/:id` | Organizer | One of their own events |
+| `GET /api/organizer/events/:id/stats` | Organizer | Seats sold, held and free, and revenue, in total and per price tier |
 | `POST /api/organizer/events` | Organizer | Creates a draft with all its seats |
 | `PATCH /api/organizer/events/:id` | Organizer | Changes a draft. A new `layout` replaces every seat. |
 | `POST /api/organizer/events/:id/publish` | Organizer | Makes the event public. It cannot be changed afterwards. |

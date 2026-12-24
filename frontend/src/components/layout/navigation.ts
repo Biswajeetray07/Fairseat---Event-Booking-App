@@ -21,10 +21,21 @@ const MEMBER_NAVIGATION: NavigationLink[] = [
   { to: "/tickets", label: "My tickets", isPage: true },
 ];
 
-/** Until we know whether someone is signed in, only the link that both lists share is shown. */
-export function navigationFor(session: { user: object | null; isLoading: boolean }) {
-  if (session.isLoading) return [EVENTS];
-  return session.user ? MEMBER_NAVIGATION : GUEST_NAVIGATION;
+const ORGANIZER_NAVIGATION: NavigationLink[] = [
+  ...MEMBER_NAVIGATION,
+  { to: "/organizer", label: "My events", isPage: true },
+];
+
+interface Session {
+  user: { role: "BUYER" | "ORGANIZER" } | null;
+  isLoading: boolean;
+}
+
+/** Until we know whether someone is signed in, only the link that every list has is shown. */
+export function navigationFor({ user, isLoading }: Session): NavigationLink[] {
+  if (isLoading) return [EVENTS];
+  if (!user) return GUEST_NAVIGATION;
+  return user.role === "ORGANIZER" ? ORGANIZER_NAVIGATION : MEMBER_NAVIGATION;
 }
 
 /** How a link in the header bar looks. The page the visitor is on gets a grey background. */

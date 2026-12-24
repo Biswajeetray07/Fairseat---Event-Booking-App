@@ -7,8 +7,9 @@ import { TextLink } from "../../components/ui/TextLink";
 import { useNow } from "../../hooks/useNow";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { formatCountdown } from "../../lib/format";
+import { errorMessage } from "../../lib/api-errors";
 import { useConfirmEmail, useResendCode } from "./auth.hooks";
-import { codeError, errorMessage, onlyDigits } from "./auth.validation";
+import { codeError, onlyDigits } from "./auth.validation";
 import { AuthPage } from "./AuthPage";
 import { loadPendingSignUp, savePendingSignUp } from "./pending-sign-up";
 

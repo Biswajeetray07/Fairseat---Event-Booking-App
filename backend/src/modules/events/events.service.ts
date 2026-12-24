@@ -1,9 +1,11 @@
 import { BadRequestError, ConflictError, NotFoundError } from "../../errors/app.error.js";
 import {
   toEventDetailDTO,
+  toEventStatsDTO,
   toEventSummaryDTO,
   type EventDetailDTO,
   type EventPageDTO,
+  type EventStatsDTO,
   type EventSummaryDTO,
 } from "./events.dto.js";
 import { eventsRepository, type EventDetailRecord } from "./events.repository.js";
@@ -55,6 +57,12 @@ export class EventsService {
 
   async getOwn(id: string, organizerId: string): Promise<EventDetailDTO> {
     return toEventDetailDTO(await this.findOwned(id, organizerId));
+  }
+
+  /** Seats sold and money made. Only for the organizer of the event. */
+  async getStats(id: string, organizerId: string): Promise<EventStatsDTO> {
+    await this.findOwned(id, organizerId);
+    return toEventStatsDTO(await eventsRepository.findSalesByTier(id));
   }
 
   async create(organizerId: string, input: CreateEventInput): Promise<EventDetailDTO> {
