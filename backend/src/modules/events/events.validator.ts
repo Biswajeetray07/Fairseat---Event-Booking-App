@@ -67,10 +67,12 @@ const layoutSchema = z
 
 export type EventLayout = z.infer<typeof layoutSchema>;
 
+const categorySchema = z.enum(["CONCERT", "COMEDY", "SPORTS", "FEST"]);
+
 export const createEventSchema = z.object({
   title: z.string().trim().min(3).max(120),
   description: z.string().trim().max(5000).optional(),
-  category: z.enum(["CONCERT", "COMEDY", "SPORTS", "FEST"]),
+  category: categorySchema,
   venue: z.string().trim().min(2).max(120),
   city: z.string().trim().min(2).max(80),
   startsAt: momentSchema,
@@ -100,7 +102,12 @@ export const setPosterSchema = z.object({
 export type SetPosterInput = z.infer<typeof setPosterSchema>;
 
 export const listEventsQuerySchema = z.object({
-  /** The nextCursor of the previous page. */
+  /** Words to find in the title, venue or city. */
+  q: z.string().trim().max(100).optional(),
+  category: categorySchema.optional(),
+  /** Only events that start before this moment. */
+  before: momentSchema.optional(),
+  /** The nextCursor of the previous page. Send the same search along with it. */
   cursor: z.uuid().optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });

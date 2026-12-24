@@ -98,7 +98,7 @@ Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The 
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `GET /api/events?cursor=&limit=` | Anyone | Upcoming published events, soonest first |
+| `GET /api/events?q=&category=&before=&cursor=&limit=` | Anyone | Upcoming published events, soonest first. Every word in `q` must appear in the title, venue or city. |
 | `GET /api/events/:id` | Anyone | One published event |
 | `GET /api/organizer/events` | Organizer | Their own events, drafts included |
 | `GET /api/organizer/events/:id` | Organizer | One of their own events |

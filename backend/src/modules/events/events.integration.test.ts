@@ -273,3 +273,85 @@ describe("browsing events", { timeout: 60_000 }, () => {
     expect((await request(app).get("/api/events").query({ limit: 1000 })).status).toBe(400);
   });
 });
+
+describe("searching events", { timeout: 60_000 }, () => {
+  // Part of every title, so events from other tests never show up in the results
+  const tag = `tag${randomUUID().slice(0, 8)}`;
+  const jazz = `${tag} Jazz 100% Live`;
+  const comedy = `${tag} Comedy 100 Laughs`;
+  const derby = `${tag} Derby`;
+
+  function search(query: Record<string, unknown>) {
+    return request(app).get("/api/events").query(query);
+  }
+
+  async function titlesFor(query: Record<string, unknown>): Promise<string[]> {
+    const res = await search(query);
+    expect(res.status).toBe(200);
+    return res.body.data.events.map((event: { title: string }) => event.title);
+  }
+
+  beforeAll(async () => {
+    const events = [
+      { title: jazz, venue: "Blue Hall", city: "Pune", startsAt: daysFromNow(5) },
+      {
+        title: comedy,
+        category: "COMEDY",
+        venue: "Laugh House",
+        city: "Mumbai",
+        startsAt: daysFromNow(6),
+      },
+      {
+        title: derby,
+        category: "SPORTS",
+        venue: "Blue Stadium",
+        city: "Mumbai",
+        startsAt: daysFromNow(40),
+      },
+    ];
+    for (const event of events) {
+      expect((await publish(await createDraft(event))).status).toBe(200);
+    }
+    await createDraft({ title: `${tag} Secret draft` });
+  }, 60_000);
+
+  it("finds words in the title, venue and city, in any case and order", async () => {
+    expect(await titlesFor({ q: tag })).toEqual([jazz, comedy, derby]);
+    expect(await titlesFor({ q: `  JAZZ   ${tag} ` })).toEqual([jazz]);
+    expect(await titlesFor({ q: `blue ${tag}` })).toEqual([jazz, derby]);
+    expect(await titlesFor({ q: `mumbai ${tag} blue` })).toEqual([derby]);
+    expect(await titlesFor({ q: `${tag} opera` })).toEqual([]);
+  });
+
+  it("treats % and _ as ordinary characters", async () => {
+    expect(await titlesFor({ q: `${tag} 100%` })).toEqual([jazz]);
+    expect(await titlesFor({ q: `${tag} d_rby` })).toEqual([]);
+  });
+
+  it("combines words with a category and a date", async () => {
+    expect(await titlesFor({ q: tag, category: "SPORTS" })).toEqual([derby]);
+    expect(await titlesFor({ q: tag, before: daysFromNow(30) })).toEqual([jazz, comedy]);
+    expect(await titlesFor({ q: tag, before: daysFromNow(30), category: "SPORTS" })).toEqual([]);
+  });
+
+  it("keeps to the search on the next page", async () => {
+    const first = await search({ q: `${tag} mumbai`, limit: 1 });
+    expect(first.body.data.events[0].title).toBe(comedy);
+
+    const { nextCursor } = first.body.data;
+    const second = await search({ q: `${tag} mumbai`, limit: 1, cursor: nextCursor });
+    expect(second.body.data.events[0].title).toBe(derby);
+    expect(second.body.data.nextCursor).toBeNull();
+  });
+
+  it.each([
+    ["an unknown category", { category: "OPERA" }, "category"],
+    ["a date without a time zone", { before: "2030-01-01T19:00:00" }, "before"],
+    ["a search that is too long", { q: "a".repeat(101) }, "q"],
+  ])("refuses %s", async (_label, query, field) => {
+    const res = await search(query);
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.details[0].field).toBe(field);
+  });
+});

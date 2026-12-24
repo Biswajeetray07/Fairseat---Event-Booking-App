@@ -60,13 +60,35 @@ async function saveLayout(
   await tx.seat.createMany({ data: seats });
 }
 
+/** Every word makes the search slower, so the rest of a very long search is ignored. */
+const MAX_SEARCH_WORDS = 8;
+
+/** Every word has to appear somewhere: "comedy mumbai" can match a title and a city. */
+function matchesSearch(search: string): Prisma.EventWhereInput[] {
+  const words = search.split(/\s+/).filter(Boolean).slice(0, MAX_SEARCH_WORDS);
+
+  return words.map((word) => {
+    // % and _ mean "anything" to the database, so mark them as ordinary characters
+    const contains = word.replace(/[\\%_]/g, "\\$&");
+    const match = { contains, mode: "insensitive" } as const;
+    return { OR: [{ title: match }, { venue: match }, { city: match }] };
+  });
+}
+
 export class EventsRepository {
   // ─── Published events ──────────────────────────────────────────────────────
 
   /** One page of upcoming events, soonest first, plus one extra row if there are more. */
-  async findUpcoming({ cursor, limit }: ListEventsQuery): Promise<EventSummaryRecord[]> {
+  async findUpcoming(query: ListEventsQuery): Promise<EventSummaryRecord[]> {
+    const { q = "", category, before, cursor, limit } = query;
+
     return prisma.event.findMany({
-      where: { status: "PUBLISHED", startsAt: { gt: new Date() } },
+      where: {
+        status: "PUBLISHED",
+        startsAt: { gt: new Date(), lt: before },
+        category,
+        AND: matchesSearch(q),
+      },
       orderBy: [{ startsAt: "asc" }, { id: "asc" }],
       take: limit + 1,
       ...(cursor && { cursor: { id: cursor }, skip: 1 }),

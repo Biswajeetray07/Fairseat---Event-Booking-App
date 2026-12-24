@@ -1,19 +1,33 @@
-import { CalendarXIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CalendarXIcon, MagnifyingGlassIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useState } from "react";
+import { useSearchParams } from "react-router";
 import { Button } from "../../components/ui/Button";
 import { Container } from "../../components/ui/Container";
 import { StateMessage } from "../../components/ui/StateMessage";
 import { usePageTitle } from "../../hooks/usePageTitle";
+import {
+  hasFilters,
+  NO_FILTERS,
+  readFilters,
+  writeFilters,
+  type EventFilters,
+} from "./event-filters";
 import { EventRow } from "./EventRow";
 import { EventRowSkeleton } from "./EventRowSkeleton";
+import { EventSearch } from "./EventSearch";
 import { useUpcomingEvents } from "./useUpcomingEvents";
 
 const SKELETON_ROWS = 4;
 
-function EventList() {
+interface EventListProps {
+  filters: EventFilters;
+  onClear: () => void;
+}
+
+function EventList({ filters, onClear }: EventListProps) {
   // Read once, so every row compares against the same moment
   const [now] = useState(() => Date.now());
-  const query = useUpcomingEvents();
+  const query = useUpcomingEvents(filters);
 
   if (query.isPending) {
     return (
@@ -43,6 +57,21 @@ function EventList() {
   }
 
   const events = query.data.pages.flatMap((page) => page.events);
+  if (events.length === 0 && hasFilters(filters)) {
+    return (
+      <StateMessage
+        role="status"
+        icon={MagnifyingGlassIcon}
+        title="No events match your search"
+        description="Check the spelling, use fewer words, or choose another category or date."
+        action={
+          <Button variant="secondary" onClick={onClear}>
+            Clear search
+          </Button>
+        }
+      />
+    );
+  }
   if (events.length === 0) {
     return (
       <StateMessage
@@ -84,6 +113,13 @@ function EventList() {
 
 export function EventsPage() {
   usePageTitle("Upcoming events");
+  const [params, setParams] = useSearchParams();
+  const filters = readFilters(params);
+
+  function changeFilters(next: EventFilters) {
+    // Without this, every search would jump back to the top of the page
+    setParams(writeFilters(next), { preventScrollReset: true });
+  }
 
   return (
     <Container className="flex flex-col gap-10 pt-16">
@@ -94,7 +130,10 @@ export function EventsPage() {
           pay.
         </p>
       </div>
-      <EventList />
+      <div className="flex flex-col gap-8">
+        <EventSearch filters={filters} onChange={changeFilters} />
+        <EventList filters={filters} onClear={() => changeFilters(NO_FILTERS)} />
+      </div>
     </Container>
   );
 }
