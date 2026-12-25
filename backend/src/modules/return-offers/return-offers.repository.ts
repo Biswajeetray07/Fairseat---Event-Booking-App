@@ -5,12 +5,7 @@ import {
 } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { CLOSES_BEFORE_EVENT_MS } from "../ticket-returns/ticket-returns.schedule.js";
-import {
-  EMAIL_BATCH_SIZE,
-  EMAIL_RETRY_SECONDS,
-  OFFER_LIFETIME_MS,
-  RETURN_BATCH_SIZE,
-} from "./return-offers.constants.js";
+import { OFFER_LIFETIME_MS, RETURN_BATCH_SIZE } from "./return-offers.constants.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -53,19 +48,8 @@ const OPEN_OFFER = {
   ticketReturn: { select: { ticket: { select: { bookingSeat: { select: SEAT } } } } },
 } satisfies Prisma.ReturnOfferSelect;
 
-const EMAIL = {
-  ...OPEN_OFFER,
-  entry: {
-    select: {
-      user: { select: { email: true, name: true } },
-      event: { select: { id: true, title: true } },
-    },
-  },
-} satisfies Prisma.ReturnOfferSelect;
-
 /** The offer of one person. Its time may have run out, although it is not closed yet. */
 export type OpenOfferRecord = Prisma.ReturnOfferGetPayload<{ select: typeof OPEN_OFFER }>;
-export type OfferEmailRecord = Prisma.ReturnOfferGetPayload<{ select: typeof EMAIL }>;
 
 // ─── Parts of the queries below ───
 
@@ -295,39 +279,21 @@ export class ReturnOffersRepository {
     return count > 0;
   }
 
-  // ─── Emails ────────────────────────────────────────────────────────────────
-
-  /**
-   * Takes the next emails to send. If this server crashes before it has sent them, another one
-   * takes them a minute later. Nobody is written to in the last minute of their offer.
-   */
-  async claimEmails(): Promise<OfferEmailRecord[]> {
-    const claimed = await prisma.$queryRaw<{ id: string }[]>`
-      WITH due AS MATERIALIZED (
-        SELECT id FROM return_offers
-        WHERE status = 'OFFERED'
-          AND "emailedAt" IS NULL
-          AND "nextEmailAt" <= clock_timestamp()
-          AND "expiresAt" > clock_timestamp() + interval '1 minute'
-        ORDER BY "nextEmailAt"
-        LIMIT ${EMAIL_BATCH_SIZE}::int
-        FOR UPDATE SKIP LOCKED
-      )
-      UPDATE return_offers o
-      SET "nextEmailAt" = clock_timestamp() + ${EMAIL_RETRY_SECONDS}::int * interval '1 second'
-      FROM due
-      WHERE o.id = due.id
-      RETURNING o.id
-    `;
-    if (claimed.length === 0) return [];
-    return prisma.returnOffer.findMany({
-      where: { id: { in: claimed.map((offer) => offer.id) } },
-      select: EMAIL,
+  /** Everything the email about an offer says. */
+  async findForEmail(id: string) {
+    return prisma.returnOffer.findUnique({
+      where: { id },
+      select: {
+        ...OPEN_OFFER,
+        status: true,
+        entry: {
+          select: {
+            user: { select: { email: true, name: true } },
+            event: { select: { id: true, title: true } },
+          },
+        },
+      },
     });
-  }
-
-  async markEmailed(id: string): Promise<void> {
-    await prisma.returnOffer.update({ where: { id }, data: { emailedAt: new Date() } });
   }
 }
 

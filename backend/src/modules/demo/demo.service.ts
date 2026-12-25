@@ -50,7 +50,7 @@ export class DemoService {
   private async run(runId: string, stats: DemoStats): Promise<void> {
     const timeLimit = AbortSignal.timeout(RUN_LIMIT_SECONDS * 1000);
     const signal = AbortSignal.any([this.shutdown.signal, timeLimit]);
-    let stopSaving: (() => void) | undefined;
+    let stopSaving: (() => Promise<void>) | undefined;
 
     try {
       const cast = await this.prepare();
@@ -65,7 +65,7 @@ export class DemoService {
       stats.phase = "STOPPED";
       throw error;
     } finally {
-      stopSaving?.();
+      await stopSaving?.();
       await demoRepository.saveRun(runId, stats, { finishedAt: new Date() });
     }
     logger.info({ runId, ...stats }, "The rush demo is over");

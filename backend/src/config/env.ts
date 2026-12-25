@@ -46,6 +46,12 @@ const envSchema = z
 
     RATE_LIMIT_ENABLED: flag.default(true),
 
+    /**
+     * Whether this server also does the background work, such as emails and refunds. Set it to
+     * false if "npm run worker" does it.
+     */
+    RUN_JOBS: flag.default(true),
+
     /** The public "Start the rush" page. Every run writes a few thousand rows. */
     DEMO_ENABLED: flag.default(true),
     DEMO_BUYERS: z.coerce.number().int().min(130).max(2000).default(300),

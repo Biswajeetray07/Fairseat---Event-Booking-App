@@ -10,6 +10,7 @@
     "postinstall": "prisma generate",
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "worker": "tsx src/worker.ts",
     "pay": "tsx fake-pay/server.ts",
     "stripe:listen": "stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded --forward-to localhost:4000/api/webhooks/stripe",
     "services:up": "docker compose up -d --remove-orphans",

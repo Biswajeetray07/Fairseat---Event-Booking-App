@@ -40,8 +40,9 @@ export function PrivacyPage() {
       <LegalSection title="Email">
         <p>
           We email you the codes you ask for: one to confirm your address when you sign up, and one
-          when you reset your password. If you join a waitlist, we also email you when there is a
-          ticket for you.
+          when you reset your password. If you join a waitlist, we email you when there is a ticket
+          for you. We also tell you when a ticket you returned is sold, and when we have to refund a
+          payment.
         </p>
       </LegalSection>
 

@@ -30,7 +30,7 @@ export function startWaitingRooms(): () => Promise<void> {
   const stop = repeat("waiting rooms", CHECK_INTERVAL_MS, () => runWaitingRooms(lease));
 
   return async () => {
-    stop();
+    await stop();
     await lease.release().catch((err: unknown) => {
       logger.warn({ err }, "Could not hand over the waiting rooms. Others take over soon.");
     });

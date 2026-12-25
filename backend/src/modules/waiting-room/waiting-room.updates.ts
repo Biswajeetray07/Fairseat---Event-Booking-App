@@ -9,7 +9,7 @@ type Listener = (progressJson: string) => void;
 interface WatchedRoom {
   listeners: Set<Listener>;
   latestJson: string | null;
-  stop: () => void;
+  stop: () => Promise<void>;
 }
 
 /**
@@ -29,13 +29,17 @@ export class WaitingRoomUpdates {
     return () => {
       room.listeners.delete(listener);
       if (room.listeners.size > 0 || this.rooms.get(eventId) !== room) return;
-      room.stop();
+      void room.stop();
       this.rooms.delete(eventId);
     };
   }
 
   private watch(eventId: string): WatchedRoom {
-    const room: WatchedRoom = { listeners: new Set(), latestJson: null, stop: () => undefined };
+    const room: WatchedRoom = {
+      listeners: new Set(),
+      latestJson: null,
+      stop: () => Promise.resolve(),
+    };
     this.rooms.set(eventId, room);
 
     room.stop = repeat("waiting room news", CHECK_INTERVAL_MS, async () => {

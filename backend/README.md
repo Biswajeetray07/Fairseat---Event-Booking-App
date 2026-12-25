@@ -57,6 +57,7 @@ PgBouncer can give every transaction another connection, so the code must not de
 | Command | What it does |
 |---|---|
 | `npm run dev` | Starts the API and reloads on changes |
+| `npm run worker` | Runs only the [background jobs](#background-jobs), apart from the API. Optional: the API runs them itself unless `RUN_JOBS=false`. |
 | `npm run pay` | Starts the fake payment provider. Needed to pay while `PAYMENT_PROVIDER` is `fake-pay`. |
 | `npm run stripe:listen` | Passes Stripe's messages on to this computer. Needed to pay while `PAYMENT_PROVIDER` is `stripe`. |
 | `npm run services:up` / `npm run services:down` | Starts or stops the test inbox, file storage and Redis |
@@ -83,6 +84,7 @@ src/
   lib/           Small helpers with no feature logic: JWT, passwords, logging
   middleware/    Runs before the routes: login check, validation, rate limits
   modules/       One folder per feature
+  jobs.ts        Starts the background jobs, for the API and for the worker
   service/       Outside services: cache, email, file storage, messages between servers and payments
   templates/     Email content
   test/          Shared test setup
@@ -420,20 +422,19 @@ A job on every server hands out the tickets every 5 seconds:
 - **No leader is needed.** A server locks the event while it hands out one of its tickets, and other servers skip that event in the meantime. If a server crashes, the lock ends with its transaction, and the next server carries on. Two unique indexes are the last line of defence: one open offer per ticket, and one per person.
 - **The time ends on its own.** An offer stops counting at `expiresAt`, even if no job is running at that moment.
 - **The seller cannot take the ticket back while someone can buy it.** Taking it back and handing it out both lock the ticket, so only one of them works.
-- **Every offer is sent by email, at least once.** The database remembers which emails are still due, so a crash or a mail server that is down only delays them. If a server crashes right after sending one, the person can get it twice.
+- **Every offer is also sent by email,** through the [outbox](#background-jobs). Nobody is written to in the last minute of their offer.
 - **The last offer starts 10 minutes before returns close,** so everybody gets the full time.
 
 Buying the ticket works like any other booking, with the same payment page and the same webhook. The difference is that the seat stays with the seller until the money has arrived:
 
 - **The swap is one transaction.** It ends the seller's ticket, moves the seat to the buyer's booking, creates a new ticket with a new QR code, and saves that we owe the seller their money. A crash leaves either all of it or nothing, so the seat always has exactly one valid ticket.
-- **The seller gets back what they paid for that seat.** The job for refunds sends it. A booking with several tickets can have one refund for each of them, and a unique index allows only one per ticket.
+- **The seller gets back what they paid for that seat,** and an email that says so. The job for refunds sends the money. A booking with several tickets can have one refund for each of them, and a unique index allows only one per ticket.
 - **The offer decides, not the clock of the payment page.** An offer that ran out is closed within seconds. If a payment is confirmed after that, after the seller took the ticket back, or after returns have closed, the buyer gets a full refund and the seller keeps the ticket.
 - **These bookings do not count as one of the 3 unpaid holds,** because nobody can choose to be offered a ticket. The ticket limit still applies.
 - **`npm run check:invariants` checks the result:** one valid ticket for each sold seat, a refund for each ticket that was sold on and for no other, and nobody gets back more than they paid.
 
 **Known limits:**
 
-- The seller does not get an email when the ticket is sold. They see the refund in their booking.
 - The waitlist is only for returned tickets. If someone lets go of seats without paying, they go back on the seat map for everyone. People on the waitlist are not asked first.
 
 ### Checking in at the door
@@ -442,6 +443,7 @@ The organizer opens the check-in page of the event and scans QR codes with the c
 
 - **A ticket lets one person in.** Checking in locks the ticket, so if several doors scan it at the same moment, one accepts it. The others see that it was used, and when.
 - **Asking again is safe.** The app gives every scan its own ID, which is saved with the ticket. If the answer gets lost and the app repeats the scan, the guest is let in and not told that their ticket was used. Another scan of the same ticket has another ID and is refused.
+- **The line keeps moving.** After a valid ticket, the page goes on to the next one by itself. A refused ticket stays on the screen until someone taps. A code that is still in front of the camera is not read a second time.
 - **Old codes are refused.** That covers a code from before the ticket was shared, and a ticket that was returned and sold.
 - **It opens 24 hours before the event, at the moment returns close.** A ticket that was used can therefore never be sold on.
 - **A used ticket stays with its owner.** It cannot be shared any more, and a link that was still open stops working. Claiming locks the ticket as well, so a friend cannot claim it during a scan.
@@ -452,6 +454,29 @@ The organizer opens the check-in page of the event and scans QR codes with the c
 - It needs a connection. A door without one cannot know what the other doors have accepted.
 - Everyone at the doors uses the organizer's own account. There are no separate accounts for staff.
 - Browsers only allow the camera on `localhost` and on pages with HTTPS.
+
+### Background jobs
+
+Some work has nobody waiting for it: emails, refunds, asking the payment provider about payments, handing out returned tickets, and deleting old records. Every API server does it on the side. To keep it away from the servers that answer visitors, start them with `RUN_JOBS=false` and run `npm run worker`. Several workers can run at once. If no worker is running, the work waits in the database.
+
+**Emails use an outbox.** When a change needs an email, a row in `outbox_emails` is saved in the same transaction. A job sends it a few seconds later.
+
+- **There is never one without the other.** If the server crashes before the transaction ends, neither the sale nor the email exists. If it crashes after, both do, and any server can send it.
+- **Several servers share the work.** Each one takes up to 10 rows with `FOR UPDATE SKIP LOCKED`, so no two take the same row.
+- **A crash only delays an email.** Taking a row moves its next try a minute ahead. If the server dies before it has sent the email, another one takes the row after that minute.
+- **An email that fails is tried again** after 1, 2, 4 minutes and so on, up to an hour. After 12 tries, which take about 6 hours, it is marked as `FAILED` and stays in the table for a month.
+- **The text is written when it is sent.** An offer that is over by then is skipped, and the minutes that are left are right even after a delay.
+- **A crash can send an email twice, but never lose it.** If a server crashes after the mail server took the email and before we saved that, it is sent again. No email system can rule out both.
+
+| Email | When |
+|---|---|
+| `TICKET_OFFER` | A returned ticket is offered to someone on the waitlist |
+| `TICKET_SOLD` | A returned ticket is sold, and the seller gets their money back |
+| `PAYMENT_REFUNDED` | Someone paid, but could not have the seats |
+
+**Why PostgreSQL and not a queue like BullMQ:** the row has to be saved together with the sale, so it has to be in the same database. A queue in Redis would come on top of the outbox and not in place of it. Our Redis also keeps nothing on disk and drops old entries when it is full. That suits a cache, but a queue would lose emails. For many thousands of jobs a second, a separate queue would be worth it.
+
+**Not in the outbox:** the codes for signing up and resetting a password. We only store a hash of a code, and the outbox would need the code itself. If such an email gets lost, the person asks for a new code.
 
 ### How a double booking is prevented
 
@@ -484,7 +509,7 @@ To use Stripe, install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and 
 4. When the hold runs out or the buyer releases the seats, the provider's page is closed, so nobody pays for seats they no longer have.
 5. Someone can still pay in the seconds before the page closes. They get tickets if nobody else has taken the seats, and a refund if somebody has or if they had released them.
 
-Two jobs run every 10 seconds, on every server:
+Two [background jobs](#background-jobs) run every 10 seconds:
 
 - **Refunds** are sent, and tried again until the provider says that the money was sent back. A refund that is still pending there is not shown as done.
 - **Open payments** are checked with the provider after 2 minutes, in case a webhook never arrived. The checkout pages of holds that are over are closed.

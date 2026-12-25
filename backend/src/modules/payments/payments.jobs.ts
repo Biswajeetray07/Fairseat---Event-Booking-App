@@ -52,7 +52,7 @@ async function checkPayment({ id, providerPaymentId, isTooLate }: OpenPayment): 
 }
 
 /** Runs both jobs now and then every 10 seconds. Returns a function that stops them. */
-export function startPaymentJobs(): () => void {
+export function startPaymentJobs(): () => Promise<void> {
   return repeat("payments", INTERVAL_MS, async () => {
     await sendDueRefunds();
     await checkOpenPayments();

@@ -1,8 +1,7 @@
 import request from "supertest";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
-import { emailService } from "../../service/email/email.service.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
 import {
   createAccount,
@@ -12,15 +11,8 @@ import {
   payForBooking,
   SEAT_PRICE,
 } from "../../test/booking-fixtures.js";
-import { EMAIL_RETRY_SECONDS, OFFER_LIFETIME_MS } from "./return-offers.constants.js";
-import { sendOfferEmails } from "./return-offers.jobs.js";
+import { OFFER_LIFETIME_MS } from "./return-offers.constants.js";
 import { returnOffersService } from "./return-offers.service.js";
-
-vi.mock("../../service/email/email.service.js", () => ({
-  emailService: { sendTicketOffer: vi.fn() },
-}));
-
-const sendTicketOffer = vi.mocked(emailService).sendTicketOffer;
 
 const TEST_PREFIX = "integ-return-offers-";
 const MINUTE = 60 * 1000;
@@ -103,7 +95,6 @@ beforeAll(async () => {
 // The job looks at every event, so nothing may be left over from the test before
 beforeEach(async () => {
   await prisma.event.deleteMany({ where: { organizerId } });
-  sendTicketOffer.mockReset();
 });
 
 afterAll(() => deleteAccounts(TEST_PREFIX), 30_000);
@@ -314,55 +305,5 @@ describe("taking a ticket back", { timeout: 60_000 }, () => {
       4 - kept.length,
     );
     expect(offers).toHaveLength(4 - kept.length);
-  });
-});
-
-describe("the email about an offer", { timeout: 60_000 }, () => {
-  async function makeOffer() {
-    const { id, seller, ticketIds } = await createSoldOutEvent();
-    const [person] = await addToWaitlist(id, 1);
-    await list(ticketIds[0], seller);
-    await handOut();
-    const { email } = await prisma.user.findUniqueOrThrow({ where: { id: person.id } });
-    return { eventId: id, email };
-  }
-
-  it("is sent once, even if several servers look for work at once", async () => {
-    const { eventId, email } = await makeOffer();
-
-    await Promise.all(Array.from({ length: 5 }, sendOfferEmails));
-    await sendOfferEmails();
-
-    expect(sendTicketOffer).toHaveBeenCalledTimes(1);
-    expect(sendTicketOffer).toHaveBeenCalledWith(
-      email,
-      expect.objectContaining({
-        eventTitle: "Mumbai Nights",
-        eventUrl: expect.stringContaining(`/events/${eventId}`),
-        seat: "Main, row A, seat 1",
-        price: SEAT_PRICE,
-        minutesLeft: expect.any(Number),
-      }),
-    );
-  });
-
-  it("is tried again a minute later if the mail server does not answer", async () => {
-    const { eventId } = await makeOffer();
-    sendTicketOffer.mockRejectedValueOnce(new Error("The mail server is down"));
-
-    await sendOfferEmails();
-    await sendOfferEmails();
-    expect(sendTicketOffer).toHaveBeenCalledTimes(1);
-
-    const [offer] = await openOffers(eventId);
-    expect(offer.emailedAt).toBeNull();
-    await prisma.returnOffer.update({
-      where: { id: offer.id },
-      data: { nextEmailAt: new Date(offer.nextEmailAt.getTime() - 2 * EMAIL_RETRY_SECONDS * 1000) },
-    });
-    await sendOfferEmails();
-
-    expect(sendTicketOffer).toHaveBeenCalledTimes(2);
-    expect((await openOffers(eventId))[0].emailedAt).not.toBeNull();
   });
 });

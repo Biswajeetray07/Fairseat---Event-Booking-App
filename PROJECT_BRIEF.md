@@ -4,7 +4,7 @@ This is the starting point for anyone, human or AI, joining the project. It says
 
 - **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done except for the CDN: search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader).
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** stage 5. Ticket sharing, returns, the waitlist, check-in, ticket PDFs and the account page are done. Next are background jobs and crash tests. Hosting comes after it, and the CDN for posters waits until then.
+- **Next step:** stage 5. Ticket sharing, returns, the waitlist, check-in, ticket PDFs, the account page and background jobs are done. Next are crash tests. Hosting comes after it, and the CDN for posters waits until then.
 
 Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
 
@@ -145,13 +145,13 @@ Browser ──▶ CDN (posters, static files)
    ├──▶ API 1 ─┐
    ├──▶ API 2 ─┼──▶ PgBouncer ──▶ PostgreSQL (source of truth)
    └──▶ API 3 ─┤
-               ├──▶ Redis (cache, rate limits, pub/sub, job queue)
+               ├──▶ Redis (cache, rate limits, pub/sub)
                └──▶ Object storage (posters)
 
- Worker (BullMQ) ──▶ emails, refunds, waitlist offers, cleanup
+ Worker (jobs saved in PostgreSQL) ──▶ emails, refunds, waitlist offers, cleanup
 ```
 
-**Stack:** React, Vite, TypeScript, Tailwind CSS and TanStack Query on the frontend. Node.js, Express, TypeScript, Zod, Prisma and PostgreSQL on the backend. Then Redis, BullMQ, Nginx, PgBouncer, S3-compatible storage and Docker Compose. Vitest for tests and k6 for load tests.
+**Stack:** React, Vite, TypeScript, Tailwind CSS and TanStack Query on the frontend. Node.js, Express, TypeScript, Zod, Prisma and PostgreSQL on the backend. Then Redis, Nginx, PgBouncer, S3-compatible storage and Docker Compose. Vitest for tests and k6 for load tests.
 
 ### Where each system design concept is used
 
@@ -167,7 +167,7 @@ Browser ──▶ CDN (posters, static files)
 | SSE, compared with WebSocket and polling | Seat map and queue position, since updates flow one way | 1, 3, 4 |
 | Rate limiting | Shared limits per account and IP address | 4 |
 | Leader election | One server admits people from the waiting room | 4 |
-| Message queues | Emails, refunds and offers | 5 |
+| Job queue with an outbox | Emails, refunds and offers. In PostgreSQL and not in BullMQ, see the [backend README](backend/README.md#background-jobs). | 5 |
 | CAP theorem | Booking refuses requests rather than risk a double sale. Browsing may show slightly old data. | 3 onwards |
 | Event history and a light CQRS | Append-only ticket history, plus a separate fast view for the seat map | 5 |
 
@@ -191,7 +191,7 @@ Expired holds are reclaimed by the next buyer in this same step. Check expiry wi
 2. The server creates one payment per booking, passing its own idempotency key to the provider. Never call the provider inside a database transaction.
 3. **Only a verified webhook confirms a booking.** The browser returning from checkout proves nothing.
 4. In one transaction, the webhook handler records the provider's event ID, locks the seats and then the booking, marks the seats `SOLD`, confirms the booking and creates the tickets. If the event ID already exists, it returns success and does nothing.
-5. If payment arrives late but the seats still belong to this booking, confirm it. If someone else has them, record a refund as due and let a retryable job send it. Stage 1 uses a small job that polls Postgres. Stage 5 moves it to the queue.
+5. If payment arrives late but the seats still belong to this booking, confirm it. If someone else has them, record a refund as due and let a retryable job send it. The refund is saved in the same transaction, and a job that polls Postgres sends it.
 6. A reconciliation job checks with the provider about payments that have been pending too long, in case a webhook never arrived.
 
 ### Waiting room
@@ -259,7 +259,8 @@ Money is stored as whole numbers in the smallest unit (paise or cents), and time
 | `ticket_transfers` | ticket, hash of the claim token, expiry, cancelled at, claimed at, claimed by |
 | `waitlist_entries` | event, user, joined at, status |
 | `ticket_returns` | ticket, seller, status, created at, closed at |
-| `return_offers` | ticket return, waitlist entry, booking (once they want to buy it), status, offer expiry, closed at, emailed at, next email at |
+| `return_offers` | ticket return, waitlist entry, booking (once they want to buy it), status, offer expiry, closed at |
+| `outbox_emails` | kind, what it is about, status (`WAITING`, `SENT`, `SKIPPED`, `FAILED`), attempts, next attempt at |
 
 Important constraints:
 

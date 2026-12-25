@@ -3,6 +3,7 @@ import type { BookingStatus, Prisma, RefundReason } from "../../generated/prisma
 import { toBookingDTO, type BookingDTO } from "../bookings/bookings.dto.js";
 import { bookingsRepository } from "../bookings/bookings.repository.js";
 import { bookingsService } from "../bookings/bookings.service.js";
+import { emailsRepository } from "../emails/emails.repository.js";
 import { paymentsRepository } from "../payments/payments.repository.js";
 import { seatUpdates } from "../seats/seats.updates.js";
 import { returnsCloseAt } from "../ticket-returns/ticket-returns.schedule.js";
@@ -83,13 +84,14 @@ export class OfferPurchase {
     await bookingsRepository.confirm(tx, buyer.bookingId);
     await ticketsRepository.createForBooking(tx, buyer.bookingId, buyer.userId);
     await returnOffersRepository.markBought(tx, offer, now);
-    await paymentsRepository.createRefund(tx, {
+    const refundId = await paymentsRepository.createRefund(tx, {
       paymentId: sold.paymentId,
       ticketId: offer.ticketId,
       amount: sold.price,
       reason: "TICKET_RETURNED",
       nextAttemptAt: now,
     });
+    await emailsRepository.enqueue(tx, "TICKET_SOLD", refundId);
   }
 }
 

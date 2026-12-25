@@ -154,7 +154,7 @@ export class PaymentsRepository {
     });
   }
 
-  /** Saves that we owe this money. A job sends it, so it survives a crash or restart. */
+  /** Saves that we owe this money, and returns the refund's ID. A job sends it after this. */
   async createRefund(
     tx: Tx,
     refund: {
@@ -165,8 +165,39 @@ export class PaymentsRepository {
       /** For one returned ticket. Without it, the refund is for the whole payment. */
       ticketId?: string;
     },
-  ): Promise<void> {
-    await tx.refund.create({ data: refund });
+  ): Promise<string> {
+    const { id } = await tx.refund.create({ data: refund, select: { id: true } });
+    return id;
+  }
+
+  /** Everything the email about a refund says. */
+  async findRefundForEmail(id: string) {
+    return prisma.refund.findUnique({
+      where: { id },
+      select: {
+        amount: true,
+        reason: true,
+        payment: {
+          select: {
+            currency: true,
+            booking: {
+              select: {
+                id: true,
+                user: { select: { email: true, name: true } },
+                event: { select: { title: true, isDemo: true } },
+              },
+            },
+          },
+        },
+        ticket: {
+          select: {
+            bookingSeat: {
+              select: { seat: { select: { section: true, rowLabel: true, number: true } } },
+            },
+          },
+        },
+      },
+    });
   }
 
   // ─── Jobs ──────────────────────────────────────────────────────────────────

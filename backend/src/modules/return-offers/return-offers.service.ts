@@ -2,6 +2,7 @@ import { ConflictError, NotFoundError } from "../../errors/app.error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { logger } from "../../lib/logger.js";
 import { bookingsRepository } from "../bookings/bookings.repository.js";
+import { emailsRepository } from "../emails/emails.repository.js";
 import { paymentsRepository } from "../payments/payments.repository.js";
 import { ticketsRepository } from "../tickets/tickets.repository.js";
 import { returnOffersRepository, type FreeReturn } from "./return-offers.repository.js";
@@ -64,7 +65,9 @@ export class ReturnOffersService {
       if (!(await returnOffersRepository.tryLockEvent(tx, eventId))) return null;
       // The owner may be taking it back at this very moment
       await ticketsRepository.lock(tx, ticketId);
-      return returnOffersRepository.offerToNext(tx, returnId);
+      const offered = await returnOffersRepository.offerToNext(tx, returnId);
+      if (offered) await emailsRepository.enqueue(tx, "TICKET_OFFER", offered);
+      return offered;
     });
     if (offerId) logger.info({ offerId, returnId }, "Offered a returned ticket");
     return offerId !== null;

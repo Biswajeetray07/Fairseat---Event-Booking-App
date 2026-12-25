@@ -614,9 +614,6 @@ model ReturnOffer {
   createdAt   DateTime          @default(now()) @db.Timestamptz(3)
   expiresAt   DateTime          @db.Timestamptz(3)
   closedAt    DateTime?         @db.Timestamptz(3)
-  /// When the email was sent. Until then, it is tried again at nextEmailAt.
-  emailedAt   DateTime?         @db.Timestamptz(3)
-  nextEmailAt DateTime          @default(now()) @db.Timestamptz(3)
   /// Set once they want to buy it
   bookingId   String?           @unique
 
@@ -628,4 +625,43 @@ model ReturnOffer {
   @@index([entryId])
   @@index([status, expiresAt])
   @@map("return_offers")
+}
+
+// ─── Emails ───
+
+enum EmailKind {
+  /// A returned ticket is waiting for them. About a ReturnOffer.
+  TICKET_OFFER
+  /// Someone bought the ticket they returned. About a Refund.
+  TICKET_SOLD
+  /// They paid, but could not have the seats. About a Refund.
+  PAYMENT_REFUNDED
+}
+
+enum EmailStatus {
+  /// Not sent yet, or the last try failed
+  WAITING
+  SENT
+  /// There was no reason to send it any more, for example because the offer was over
+  SKIPPED
+  /// It failed too many times
+  FAILED
+}
+
+/// Emails we have promised to send, saved together with the change they are about. The text is
+/// written when an email is sent, so there are no addresses in here.
+model OutboxEmail {
+  id            String      @id @default(uuid())
+  kind          EmailKind
+  /// What it is about. Which table that is depends on the kind.
+  subjectId     String
+  status        EmailStatus @default(WAITING)
+  attempts      Int         @default(0)
+  nextAttemptAt DateTime    @default(now()) @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  closedAt      DateTime?   @db.Timestamptz(3)
+
+  @@unique([kind, subjectId])
+  @@index([status, nextAttemptAt])
+  @@map("outbox_emails")
 }

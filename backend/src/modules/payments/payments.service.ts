@@ -11,6 +11,7 @@ import { logger } from "../../lib/logger.js";
 import type { PaidPayment } from "../../service/payment/payment-provider.js";
 import { paymentProvider } from "../../service/payment/payment.service.js";
 import { bookingsRepository, type LockedSeat } from "../bookings/bookings.repository.js";
+import { emailsRepository } from "../emails/emails.repository.js";
 import { offerPurchase } from "../return-offers/return-offers.purchase.js";
 import { returnOffersRepository } from "../return-offers/return-offers.repository.js";
 import { seatUpdates } from "../seats/seats.updates.js";
@@ -206,12 +207,13 @@ export class PaymentsService {
     if (offer) await returnOffersRepository.decline(tx, offer.id);
     if (status === "PENDING") await bookingsRepository.cancel(tx, booking.id);
     else await bookingsRepository.releaseSeats(tx, booking.id);
-    await paymentsRepository.createRefund(tx, {
+    const refundId = await paymentsRepository.createRefund(tx, {
       paymentId,
       amount: paid.amount,
       reason,
       nextAttemptAt: now,
     });
+    await emailsRepository.enqueue(tx, "PAYMENT_REFUNDED", refundId);
     return booking;
   }
 
