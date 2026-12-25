@@ -32,7 +32,12 @@ import {
   type PosterType,
 } from "./events.poster.js";
 import { eventsRepository, type EventDetailRecord } from "./events.repository.js";
-import type { CreateEventInput, ListEventsQuery, UpdateEventInput } from "./events.validator.js";
+import type {
+  CreateEventInput,
+  ListEventsQuery,
+  PosterUploadInput,
+  UpdateEventInput,
+} from "./events.validator.js";
 
 function fieldError(field: string, message: string): BadRequestError {
   return new BadRequestError("Validation failed", { details: [{ field, message }] });
@@ -139,16 +144,16 @@ export class EventsService {
   async startPosterUpload(
     id: string,
     organizerId: string,
-    contentType: PosterType,
+    file: PosterUploadInput,
   ): Promise<PosterUploadDTO> {
     await this.findOwned(id, organizerId);
     if (!env.POSTERS_ENABLED) {
       throw new ForbiddenError("Posters cannot be uploaded here yet", { code: "POSTERS_OFF" });
     }
 
-    const key = newUploadKey(id, contentType);
+    const key = newUploadKey(id, file.contentType);
     return {
-      uploadUrl: await objectStorage.createUploadUrl(key, contentType, UPLOAD_LINK_SECONDS),
+      uploadUrl: await objectStorage.createUploadUrl(key, file, UPLOAD_LINK_SECONDS),
       key,
       expiresInSeconds: UPLOAD_LINK_SECONDS,
       maxBytes: MAX_POSTER_BYTES,

@@ -135,7 +135,7 @@ Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The 
 | `POST /api/organizer/events` | Organizer | Creates a draft with all its seats |
 | `PATCH /api/organizer/events/:id` | Organizer | Changes a draft. A new `layout` replaces every seat. |
 | `POST /api/organizer/events/:id/publish` | Organizer | Makes the event public. It cannot be changed afterwards. |
-| `POST /api/organizer/events/:id/poster/upload` | Organizer | Returns a link for uploading a poster: `{ "contentType": "image/jpeg" }` |
+| `POST /api/organizer/events/:id/poster/upload` | Organizer | Returns a link for uploading a poster: `{ "contentType": "image/jpeg", "size": 240000 }`, with the size in bytes |
 | `PUT /api/organizer/events/:id/poster` | Organizer | Checks the uploaded file and makes it the poster: `{ "key": "..." }` |
 | `DELETE /api/organizer/events/:id/poster` | Organizer | Removes the poster |
 
@@ -176,7 +176,7 @@ Event pages, lists and searches are kept in Redis as finished JSON for 30 second
 
 Images do not pass through the API, and they are not stored in the database:
 
-1. The organizer asks for an upload link. It is a presigned URL that works for 5 minutes, for one file of one type (JPEG, PNG or WebP).
+1. The organizer asks for an upload link and says how big the file is, at most 5 MB. The link is a presigned URL that works for 5 minutes, for one file of one type (JPEG, PNG or WebP). Type and size are part of its signature, so storage itself refuses anything else.
 2. The browser sends the file straight to file storage with `PUT`.
 3. The organizer tells the API the upload is done. The API then checks what storage really received: at most 5 MB, and an image of the promised type, judged by its first bytes and not by its name. A file that fails is deleted.
 4. The API copies the file from the private `uploads/` folder to the public `events/` folder, and checks the copy as well. The upload link still works for a few minutes, but it can never reach the copy, so nobody can swap a poster after it was checked.
@@ -291,9 +291,15 @@ To use Stripe, install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and 
 1. The web app asks for a checkout page with a random `Idempotency-Key`. Sending the same key again returns the same answer, and a booking never has more than one payment.
 2. The buyer pays on the provider's page. Coming back from that page proves nothing.
 3. The provider sends a signed webhook. In one transaction we save its ID, lock the seats, and then either confirm the booking and create the tickets, or save a refund for the full amount. A webhook with an ID we already have is ignored.
-4. A late payment still gives tickets if nobody else has taken the seats.
+4. When the hold runs out or the buyer releases the seats, the provider's page is closed, so nobody pays for seats they no longer have.
+5. Someone can still pay in the seconds before the page closes. They get tickets if nobody else has taken the seats, and a refund if somebody has or if they had released them.
 
-Two jobs run every 10 seconds. One sends refunds, and tries again until the provider confirms them. The other asks the provider about payments that have waited more than 2 minutes, in case a webhook never arrived.
+Two jobs run every 10 seconds, on every server:
+
+- **Refunds** are sent, and tried again until the provider says that the money was sent back. A refund that is still pending there is not shown as done.
+- **Open payments** are checked with the provider after 2 minutes, in case a webhook never arrived. The checkout pages of holds that are over are closed.
+
+Not covered: a bank can send a refund back days after Stripe has called it done. Stripe reports that in its dashboard, and FairSeat does not notice it.
 
 ## Load tests
 

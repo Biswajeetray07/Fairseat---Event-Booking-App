@@ -10,11 +10,13 @@ const { webhooks } = new Stripe("sk_test_not_a_real_key");
 
 const create = vi.fn();
 const retrieve = vi.fn();
+const expire = vi.fn();
 const createRefund = vi.fn();
+const listRefunds = vi.fn();
 const provider = new StripeProvider(
   {
-    checkout: { sessions: { create, retrieve } },
-    refunds: { create: createRefund },
+    checkout: { sessions: { create, retrieve, expire } },
+    refunds: { create: createRefund, list: listRefunds },
     webhooks,
   } as unknown as Stripe,
   WEBHOOK_SECRET,
@@ -46,6 +48,7 @@ function webhook(type: string, session: object, secret = WEBHOOK_SECRET) {
 beforeEach(() => {
   vi.resetAllMocks();
   retrieve.mockResolvedValue(paidSession);
+  listRefunds.mockResolvedValue({ data: [] });
 });
 
 describe("creating a checkout", () => {
@@ -98,25 +101,74 @@ describe("asking about a payment", () => {
   });
 });
 
+describe("closing a checkout", () => {
+  const openSession = { ...paidSession, payment_status: "unpaid", status: "open" };
+
+  it("stops the page from taking money", async () => {
+    expire.mockResolvedValue({ ...openSession, status: "expired" });
+
+    expect((await provider.closeCheckout("cs_test_1")).status).toBe("EXPIRED");
+    expect(expire).toHaveBeenCalledWith("cs_test_1");
+  });
+
+  it("reports the payment if the buyer paid just before", async () => {
+    expire.mockRejectedValue(new Error("Only open sessions can be expired"));
+
+    expect(await provider.closeCheckout("cs_test_1")).toEqual({
+      ...paidPayment,
+      status: "SUCCEEDED",
+    });
+  });
+
+  it("fails if the page is still open, so that it is tried again", async () => {
+    expire.mockRejectedValue(new Error("Stripe is down"));
+    retrieve.mockResolvedValue(openSession);
+
+    await expect(provider.closeCheckout("cs_test_1")).rejects.toThrow("Stripe is down");
+  });
+});
+
 describe("refunding", () => {
   const request = { providerPaymentId: "cs_test_1", amount: 150_000, idempotencyKey: "refund-1" };
 
   it("refunds the payment behind the checkout, with our own key", async () => {
     createRefund.mockResolvedValue({ status: "succeeded" });
 
-    await provider.refund(request);
-
+    expect(await provider.refund(request)).toBe("SUCCEEDED");
     expect(createRefund).toHaveBeenCalledWith(
-      { payment_intent: "pi_1", amount: 150_000 },
-      { idempotencyKey: "refund-refund-1" },
+      { payment_intent: "pi_1", amount: 150_000, metadata: { refundId: "refund-1" } },
+      { idempotencyKey: "refund-refund-1-1" },
     );
+  });
+
+  it("is not done while Stripe says pending, and is only looked up from then on", async () => {
+    createRefund.mockResolvedValue({ status: "pending" });
+    expect(await provider.refund(request)).toBe("PENDING");
+
+    const ours = { metadata: { refundId: "refund-1" } };
+    listRefunds.mockResolvedValueOnce({ data: [{ ...ours, status: "pending" }] });
+    expect(await provider.refund(request)).toBe("PENDING");
+    listRefunds.mockResolvedValueOnce({ data: [{ ...ours, status: "succeeded" }] });
+    expect(await provider.refund(request)).toBe("SUCCEEDED");
+
+    expect(createRefund).toHaveBeenCalledOnce();
+  });
+
+  it("sends a new one, with a new key, after one that failed", async () => {
+    listRefunds.mockResolvedValue({
+      data: [{ metadata: { refundId: "refund-1" }, status: "failed" }],
+    });
+    createRefund.mockResolvedValue({ status: "succeeded" });
+
+    expect(await provider.refund(request)).toBe("SUCCEEDED");
+    expect(createRefund.mock.calls[0][1]).toEqual({ idempotencyKey: "refund-refund-1-2" });
   });
 
   it("counts as done if Stripe already refunded it, but not if anything else goes wrong", async () => {
     createRefund.mockRejectedValueOnce(
       Object.assign(new Error("Already refunded"), { code: "charge_already_refunded" }),
     );
-    await expect(provider.refund(request)).resolves.toBeUndefined();
+    await expect(provider.refund(request)).resolves.toBe("SUCCEEDED");
 
     createRefund.mockRejectedValueOnce(new Error("Stripe is down"));
     await expect(provider.refund(request)).rejects.toThrow("Stripe is down");

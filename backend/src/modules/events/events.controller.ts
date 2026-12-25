@@ -56,12 +56,8 @@ export class EventsController {
 
   /** POST /api/organizer/events/:id/poster/upload */
   startPosterUpload = async (req: EventRequest, res: Response): Promise<void> => {
-    const { contentType } = req.body as PosterUploadInput;
-    const upload = await eventsService.startPosterUpload(
-      req.params.id,
-      currentUser(req).id,
-      contentType,
-    );
+    const file = req.body as PosterUploadInput;
+    const upload = await eventsService.startPosterUpload(req.params.id, currentUser(req).id, file);
     sendSuccess<PosterUploadDTO>(res, upload, 201);
   };
 

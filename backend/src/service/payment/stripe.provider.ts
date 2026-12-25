@@ -7,6 +7,7 @@ import type {
   PaidPayment,
   PaymentProvider,
   ProviderPayment,
+  RefundProgress,
   RefundRequest,
 } from "./payment-provider.js";
 
@@ -28,6 +29,16 @@ function toPaidPayment(session: Stripe.Checkout.Session): PaidPayment {
     throw new Error(`Stripe checkout ${id} was not created by FairSeat`);
   }
   return { paymentId, providerPaymentId: id, amount, currency: currency.toUpperCase() };
+}
+
+function toProviderPayment(session: Stripe.Checkout.Session): ProviderPayment {
+  const paid = toPaidPayment(session);
+  if (session.payment_status === "paid") return { ...paid, status: "SUCCEEDED" };
+  return { ...paid, status: session.status === "expired" ? "EXPIRED" : "PENDING" };
+}
+
+function hasFailed({ status }: Stripe.Refund): boolean {
+  return status === "failed" || status === "canceled";
 }
 
 /** Real checkout pages by Stripe. env.ts only accepts sandbox keys, so no money ever moves. */
@@ -74,31 +85,50 @@ export class StripeProvider implements PaymentProvider {
   }
 
   async getPayment(providerPaymentId: string): Promise<ProviderPayment> {
-    const session = await this.stripe.checkout.sessions.retrieve(providerPaymentId);
-    const paid = toPaidPayment(session);
-
-    if (session.payment_status === "paid") return { ...paid, status: "SUCCEEDED" };
-    return { ...paid, status: session.status === "expired" ? "EXPIRED" : "PENDING" };
+    return toProviderPayment(await this.stripe.checkout.sessions.retrieve(providerPaymentId));
   }
 
-  async refund({ providerPaymentId, amount, idempotencyKey }: RefundRequest): Promise<void> {
+  async closeCheckout(providerPaymentId: string): Promise<ProviderPayment> {
+    const { sessions } = this.stripe.checkout;
+    try {
+      return toProviderPayment(await sessions.expire(providerPaymentId));
+    } catch (error) {
+      // Stripe refuses if the page is not open any more: the buyer has paid, or it was closed before
+      const session = await sessions.retrieve(providerPaymentId);
+      if (session.status === "open") throw error;
+      return toProviderPayment(session);
+    }
+  }
+
+  async refund(request: RefundRequest): Promise<RefundProgress> {
+    const { providerPaymentId, amount, idempotencyKey: refundId } = request;
     const session = await this.stripe.checkout.sessions.retrieve(providerPaymentId);
     const intent = session.payment_intent;
     const intentId = typeof intent === "string" ? intent : intent?.id;
     if (!intentId) throw new Error(`Stripe checkout ${providerPaymentId} has no payment`);
 
+    // Look it up first. Stripe answers a repeated key with its first answer, so a refund that
+    // was pending then would still look pending long after the money was sent.
+    const refunds = await this.stripe.refunds.list({ payment_intent: intentId, limit: 100 });
+    const sent = refunds.data.filter((refund) => refund.metadata?.refundId === refundId);
+    let refund = sent.find((one) => !hasFailed(one));
+
     try {
-      const { status } = await this.stripe.refunds.create(
-        { payment_intent: intentId, amount },
-        { idempotencyKey: `refund-${idempotencyKey}` },
+      refund ??= await this.stripe.refunds.create(
+        { payment_intent: intentId, amount, metadata: { refundId } },
+        // A new key after a refund that failed, or Stripe would only repeat that it failed
+        { idempotencyKey: `refund-${refundId}-${sent.length + 1}` },
       );
-      if (status === "failed" || status === "canceled") {
-        throw new Error(`Stripe could not refund checkout ${providerPaymentId}: ${status}`);
-      }
     } catch (error) {
-      // Stripe forgets old keys after a day. We always refund in full, so this means it is done.
-      if (!hasCode(error, "charge_already_refunded")) throw error;
+      // Refunded in another way, such as by hand in Stripe's dashboard
+      if (hasCode(error, "charge_already_refunded")) return "SUCCEEDED";
+      throw error;
     }
+
+    if (hasFailed(refund)) {
+      throw new Error(`Stripe could not refund checkout ${providerPaymentId}: ${refund.status}`);
+    }
+    return refund.status === "succeeded" ? "SUCCEEDED" : "PENDING";
   }
 
   readWebhook(rawBody: Buffer, headers: IncomingHttpHeaders): PaidEvent | null {

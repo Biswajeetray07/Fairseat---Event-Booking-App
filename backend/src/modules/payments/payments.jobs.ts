@@ -1,6 +1,7 @@
 import { logger } from "../../lib/logger.js";
 import { paymentProvider } from "../../service/payment/payment.service.js";
-import { paymentsRepository } from "./payments.repository.js";
+import { JOB_BATCH_SIZE } from "./payments.constants.js";
+import { paymentsRepository, type OpenPayment } from "./payments.repository.js";
 import { paymentsService } from "./payments.service.js";
 
 const INTERVAL_MS = 10_000;
@@ -11,24 +12,41 @@ export async function sendDueRefunds(): Promise<void> {
     const { id, amount, attempts, providerPaymentId } = refund;
     try {
       // If we crash right after this, the next attempt uses the same key and refunds nothing more
-      await paymentProvider.refund({ providerPaymentId, amount, idempotencyKey: id });
-      await paymentsRepository.markRefunded(id);
+      const progress = await paymentProvider.refund({
+        providerPaymentId,
+        amount,
+        idempotencyKey: id,
+      });
+      if (progress === "SUCCEEDED") await paymentsRepository.markRefunded(id);
+      else logger.info({ refundId: id, attempts }, "A refund is pending. We will ask again.");
     } catch (err) {
       logger.error({ err, refundId: id, attempts }, "Could not send a refund. It will be retried.");
     }
   }
 }
 
-/** Asks the provider about payments whose message never arrived. */
-export async function checkUnansweredPayments(): Promise<void> {
-  for (const { id, providerPaymentId } of await paymentsRepository.claimUnansweredPayments()) {
-    try {
-      const { status, ...paid } = await paymentProvider.getPayment(providerPaymentId);
-      if (status === "SUCCEEDED") await paymentsService.handlePaid(paid);
-      if (status === "EXPIRED") await paymentsRepository.markFailed(id);
-    } catch (err) {
-      logger.error({ err, paymentId: id }, "Could not check a payment. It will be retried.");
-    }
+/**
+ * Asks the provider about payments whose message never arrived, and closes the checkout page of
+ * everyone whose hold is over. Otherwise they could still pay for seats they no longer have.
+ */
+export async function checkOpenPayments(): Promise<void> {
+  let claimed: OpenPayment[];
+  do {
+    claimed = await paymentsRepository.claimOpenPayments();
+    await Promise.all(claimed.map(checkPayment));
+    // After a rush, many holds end at the same time, so go on until nothing is left
+  } while (claimed.length === JOB_BATCH_SIZE);
+}
+
+async function checkPayment({ id, providerPaymentId, isTooLate }: OpenPayment): Promise<void> {
+  try {
+    const { status, ...paid } = isTooLate
+      ? await paymentProvider.closeCheckout(providerPaymentId)
+      : await paymentProvider.getPayment(providerPaymentId);
+    if (status === "SUCCEEDED") await paymentsService.handlePaid(paid);
+    if (status === "EXPIRED") await paymentsRepository.markFailed(id);
+  } catch (err) {
+    logger.error({ err, paymentId: id }, "Could not check a payment. It will be retried.");
   }
 }
 
@@ -40,7 +58,7 @@ export function startPaymentJobs(): () => void {
   async function run(): Promise<void> {
     try {
       await sendDueRefunds();
-      await checkUnansweredPayments();
+      await checkOpenPayments();
     } catch (err) {
       logger.error({ err }, "The payment jobs could not run");
     }

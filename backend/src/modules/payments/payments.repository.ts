@@ -1,7 +1,11 @@
 import { env } from "../../config/env.js";
 import type { PaymentStatus, Prisma, RefundReason } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
-import { PAYMENT_CHECK_SECONDS, REFUND_RETRY_SECONDS } from "./payments.constants.js";
+import {
+  JOB_BATCH_SIZE,
+  PAYMENT_CHECK_SECONDS,
+  REFUND_RETRY_SECONDS,
+} from "./payments.constants.js";
 
 const PAYMENT = {
   id: true,
@@ -22,10 +26,22 @@ export interface ClaimedRefund {
   providerPaymentId: string;
 }
 
-type Tx = Prisma.TransactionClient;
+export interface OpenPayment {
+  id: string;
+  providerPaymentId: string;
+  /** The hold ran out or was released, so nobody should be able to pay any more. */
+  isTooLate: boolean;
+}
 
-/** How many payments or refunds one run of a job handles. */
-const JOB_BATCH_SIZE = 10;
+interface NewPayment {
+  bookingId: string;
+  amount: number;
+  currency: string;
+  now: Date;
+  holdEndsAt: Date;
+}
+
+type Tx = Prisma.TransactionClient;
 
 export class PaymentsRepository {
   // ─── Starting a payment ────────────────────────────────────────────────────
@@ -47,10 +63,10 @@ export class PaymentsRepository {
 
   async create(
     tx: Tx,
-    payment: { bookingId: string; amount: number; currency: string; now: Date },
+    { bookingId, amount, currency, now, holdEndsAt }: NewPayment,
   ): Promise<PaymentRecord> {
-    const { bookingId, amount, currency, now } = payment;
-    const nextCheckAt = new Date(now.getTime() + PAYMENT_CHECK_SECONDS * 1000);
+    const usualCheck = now.getTime() + PAYMENT_CHECK_SECONDS * 1000;
+    const nextCheckAt = new Date(Math.min(usualCheck, holdEndsAt.getTime()));
     return tx.payment.create({
       data: { bookingId, amount, currency, nextCheckAt, provider: env.PAYMENT_PROVIDER },
       select: PAYMENT,
@@ -68,6 +84,14 @@ export class PaymentsRepository {
       where: { id },
       data: { ...checkout, provider: env.PAYMENT_PROVIDER },
       select: PAYMENT,
+    });
+  }
+
+  /** Lets the job close the checkout page on its next run. For a booking that was released. */
+  async checkNow(tx: Tx, bookingId: string, now: Date): Promise<void> {
+    await tx.payment.updateMany({
+      where: { bookingId, status: { in: ["CREATED", "PENDING"] } },
+      data: { nextCheckAt: now },
     });
   }
 
@@ -158,24 +182,35 @@ export class PaymentsRepository {
     await prisma.refund.update({ where: { id }, data: { status: "SUCCEEDED" } });
   }
 
-  /** Payments that have been waiting for the provider's message for too long. */
-  async claimUnansweredPayments(): Promise<{ id: string; providerPaymentId: string }[]> {
-    return prisma.$queryRaw<{ id: string; providerPaymentId: string }[]>`
+  /**
+   * Payments that have waited too long for the provider's message, or whose hold is over. The
+   * next check is never later than the end of the hold, so the page closes on time.
+   */
+  async claimOpenPayments(): Promise<OpenPayment[]> {
+    return prisma.$queryRaw<OpenPayment[]>`
       WITH due AS MATERIALIZED (
-        SELECT id
-        FROM payments
-        WHERE status = 'PENDING'
-          AND "nextCheckAt" <= clock_timestamp()
-          AND provider = ${env.PAYMENT_PROVIDER}
-        ORDER BY "nextCheckAt"
+        SELECT p.id,
+               b."expiresAt",
+               b.status <> 'PENDING' OR b."expiresAt" <= clock_timestamp() AS "isTooLate"
+        FROM payments p
+        JOIN bookings b ON b.id = p."bookingId"
+        WHERE p.status = 'PENDING'
+          AND p."nextCheckAt" <= clock_timestamp()
+          AND p.provider = ${env.PAYMENT_PROVIDER}
+        ORDER BY p."nextCheckAt"
         LIMIT ${JOB_BATCH_SIZE}::int
-        FOR UPDATE SKIP LOCKED
+        FOR UPDATE OF p SKIP LOCKED
+      ), next AS (
+        SELECT clock_timestamp() + ${PAYMENT_CHECK_SECONDS}::int * interval '1 second' AS "checkAt"
       )
       UPDATE payments p
-      SET "nextCheckAt" = clock_timestamp() + ${PAYMENT_CHECK_SECONDS}::int * interval '1 second'
-      FROM due
+      SET "nextCheckAt" = CASE
+            WHEN due."isTooLate" THEN next."checkAt"
+            ELSE LEAST(next."checkAt", due."expiresAt")
+          END
+      FROM due, next
       WHERE p.id = due.id
-      RETURNING p.id, p."providerPaymentId"
+      RETURNING p.id, p."providerPaymentId", due."isTooLate"
     `;
   }
 }

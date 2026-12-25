@@ -31,6 +31,13 @@ export const storageClient = createClient(env.STORAGE_ENDPOINT);
 /** Only signs links and never connects. The address is part of the signature. */
 const uploadLinkClient = createClient(env.STORAGE_UPLOAD_ENDPOINT);
 
+/** What the browser says it is going to upload. */
+export interface AnnouncedFile {
+  contentType: string;
+  /** In bytes. */
+  size: number;
+}
+
 export interface StoredFile {
   /** In bytes. */
   size: number;
@@ -47,18 +54,19 @@ export class ObjectStorage {
 
   /**
    * A link that lets a browser upload one file straight to storage, without passing through
-   * this API. It only accepts the given key and content type, and stops working soon.
+   * this API. It only accepts the given key, content type and exact size, and stops working soon.
    */
-  async createUploadUrl(key: string, contentType: string, expiresInSeconds: number) {
+  async createUploadUrl(key: string, file: AnnouncedFile, expiresInSeconds: number) {
     const upload = new PutObjectCommand({
       Bucket: this.bucket,
       Key: key,
-      ContentType: contentType,
+      ContentType: file.contentType,
+      ContentLength: file.size,
     });
     return getSignedUrl(uploadLinkClient, upload, {
       expiresIn: expiresInSeconds,
-      // Makes the content type part of the signature, so the browser cannot send another one
-      signableHeaders: new Set(["content-type"]),
+      // Makes both part of the signature, so storage refuses a file that is not as announced
+      signableHeaders: new Set(["content-type", "content-length"]),
     });
   }
 

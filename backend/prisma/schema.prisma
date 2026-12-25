@@ -283,7 +283,8 @@ model Payment {
   /// In the smallest unit of the currency, so paise for INR
   amount            Int
   currency          String
-  /// When to ask the provider about it, in case its message never arrives
+  /// When to ask the provider about it, in case its message never arrives. Never later than the
+  /// end of the hold, because the checkout page has to close then.
   nextCheckAt       DateTime      @db.Timestamptz(3)
   createdAt         DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
@@ -307,7 +308,7 @@ enum RefundReason {
 enum RefundStatus {
   /// Owed, not sent yet
   DUE
-  /// Sent at least once. It is sent again until the provider confirms it.
+  /// Sent at least once. The provider is asked again until it says that the money was sent back.
   SENDING
   SUCCEEDED
 }

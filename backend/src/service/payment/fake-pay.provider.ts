@@ -7,6 +7,7 @@ import type {
   PaidEvent,
   PaymentProvider,
   ProviderPayment,
+  RefundProgress,
   RefundRequest,
 } from "./payment-provider.js";
 
@@ -22,6 +23,7 @@ const providerPayment = paidPayment.extend({
   status: z.enum(["PENDING", "SUCCEEDED", "EXPIRED"]),
 });
 const paidEvent = paidPayment.extend({ eventId: z.string().min(1) });
+const refund = z.object({ status: z.enum(["PENDING", "SUCCEEDED"]) });
 const checkout = z.object({ providerPaymentId: z.string(), checkoutUrl: z.string() });
 
 /** Talks to the fake payment provider in backend/fake-pay, over HTTP like a real one. */
@@ -43,8 +45,13 @@ export class FakePayProvider implements PaymentProvider {
     return providerPayment.parse(await this.call("GET", path));
   }
 
-  async refund(request: RefundRequest): Promise<void> {
-    await this.call("POST", "/v1/refunds", request);
+  async closeCheckout(providerPaymentId: string): Promise<ProviderPayment> {
+    const path = `/v1/checkouts/${encodeURIComponent(providerPaymentId)}/close`;
+    return providerPayment.parse(await this.call("POST", path));
+  }
+
+  async refund(request: RefundRequest): Promise<RefundProgress> {
+    return refund.parse(await this.call("POST", "/v1/refunds", request)).status;
   }
 
   readWebhook(rawBody: Buffer, headers: IncomingHttpHeaders): PaidEvent {

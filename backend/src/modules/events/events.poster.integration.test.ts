@@ -53,11 +53,11 @@ function path(suffix = "", id = eventId): string {
 }
 
 /** Asks for an upload link and returns the key that belongs to it. */
-async function startUpload(contentType = "image/png"): Promise<string> {
+async function startUpload(contentType = "image/png", size = 1000): Promise<string> {
   const res = await request(app)
     .post(path("/upload"))
     .set("Authorization", organizer.authorization)
-    .send({ contentType });
+    .send({ contentType, size });
   expect(res.status).toBe(201);
   return res.body.data.key;
 }
@@ -89,7 +89,7 @@ describe("an event's poster", { timeout: 30_000 }, () => {
     const upload = await request(app)
       .post(path("/upload"))
       .set("Authorization", organizer.authorization)
-      .send({ contentType: "image/png" });
+      .send({ contentType: "image/png", size: 1000 });
     expect(upload.body.data).toMatchObject({
       uploadUrl: expect.stringContaining("http"),
       key: expect.stringMatching(new RegExp(`^uploads/${eventId}/.+\\.png$`)),
@@ -187,6 +187,21 @@ describe("an event's poster", { timeout: 30_000 }, () => {
     expect(files.has(key)).toBe(false);
   });
 
+  it("gets no upload link if it is announced as over 5 MB, empty, or without a size", async () => {
+    const statusFor = async (size?: number) => {
+      const res = await request(app)
+        .post(path("/upload"))
+        .set("Authorization", organizer.authorization)
+        .send({ contentType: "image/png", size });
+      return res.status;
+    };
+
+    expect(await statusFor(5 * MB)).toBe(201);
+    expect(await statusFor(5 * MB + 1)).toBe(400);
+    expect(await statusFor(0)).toBe(400);
+    expect(await statusFor()).toBe(400);
+  });
+
   it("is refused if nothing was uploaded, or the type is not an image we accept", async () => {
     const missing = await setPoster(await startUpload());
     expect(missing.status).toBe(422);
@@ -195,7 +210,7 @@ describe("an event's poster", { timeout: 30_000 }, () => {
     const svg = await request(app)
       .post(path("/upload"))
       .set("Authorization", organizer.authorization)
-      .send({ contentType: "image/svg+xml" });
+      .send({ contentType: "image/svg+xml", size: 1000 });
     expect(svg.status).toBe(400);
   });
 

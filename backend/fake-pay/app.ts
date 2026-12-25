@@ -21,6 +21,8 @@ export interface FakePayment {
   description: string;
   returnUrl: string;
   paid: boolean;
+  /** Our API asked to stop taking money. */
+  closed: boolean;
   createdAt: number;
   /** One amount per idempotency key. */
   refunds: Map<string, number>;
@@ -52,11 +54,18 @@ const payRequest = z.object({
 export function createFakePay({ baseUrl, webhookUrl, secret }: FakePayOptions) {
   const payments = new Map<string, FakePayment>();
   /** Tests change these to see how our API handles a provider with problems. */
-  const problems = { checkoutsFail: false, refundsFail: false };
+  const problems = { checkoutsFail: false, refundsFail: false, refundsPending: false };
 
   const statusOf = (payment: FakePayment) => {
     if (payment.paid) return "SUCCEEDED";
-    return Date.now() - payment.createdAt > CHECKOUT_LIFETIME_MS ? "EXPIRED" : "PENDING";
+    const isTooOld = Date.now() - payment.createdAt > CHECKOUT_LIFETIME_MS;
+    return payment.closed || isTooOld ? "EXPIRED" : "PENDING";
+  };
+
+  /** What our API gets to know about a payment. */
+  const describe = (payment: FakePayment) => {
+    const { paymentId, providerPaymentId, amount, currency } = payment;
+    return { paymentId, providerPaymentId, amount, currency, status: statusOf(payment) };
   };
 
   async function sendWebhook(payment: FakePayment, attempt = 0): Promise<void> {
@@ -111,6 +120,7 @@ export function createFakePay({ baseUrl, webhookUrl, secret }: FakePayOptions) {
         ...request,
         providerPaymentId: `pay_${randomUUID()}`,
         paid: false,
+        closed: false,
         createdAt: Date.now(),
         refunds: new Map(),
       };
@@ -126,13 +136,20 @@ export function createFakePay({ baseUrl, webhookUrl, secret }: FakePayOptions) {
 
   app.get("/v1/payments/:id", (req, res) => {
     const payment = payments.get(req.params.id);
+    if (payment) res.json(describe(payment));
+    else res.status(404).json({ error: "Payment not found" });
+  });
+
+  app.post("/v1/checkouts/:id/close", (req, res) => {
+    const payment = payments.get(req.params.id);
     if (!payment) {
       res.status(404).json({ error: "Payment not found" });
       return;
     }
 
-    const { paymentId, providerPaymentId, amount, currency } = payment;
-    res.json({ paymentId, providerPaymentId, amount, currency, status: statusOf(payment) });
+    // A payment that was already made stays made
+    payment.closed = true;
+    res.json(describe(payment));
   });
 
   app.post("/v1/refunds", (req, res) => {
@@ -156,7 +173,7 @@ export function createFakePay({ baseUrl, webhookUrl, secret }: FakePayOptions) {
       }
       payment.refunds.set(idempotencyKey, amount);
     }
-    res.json({ status: "SUCCEEDED" });
+    res.json({ status: problems.refundsPending ? "PENDING" : "SUCCEEDED" });
   });
 
   // ─── What the buyer sees ───

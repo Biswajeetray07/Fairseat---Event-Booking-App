@@ -8,6 +8,7 @@ import {
 import type { Prisma } from "../../generated/prisma/client.js";
 import { shareInProgress } from "../../lib/share-in-progress.js";
 import { eventsRepository } from "../events/events.repository.js";
+import { paymentsRepository } from "../payments/payments.repository.js";
 import { currentSeatStatus } from "../seats/seats.availability.js";
 import { seatUpdates } from "../seats/seats.updates.js";
 import {
@@ -96,7 +97,10 @@ export class BookingsService {
       if (booking.status === "CONFIRMED") {
         throw new ConflictError("A paid booking cannot be released", { code: "BOOKING_CONFIRMED" });
       }
-      if (booking.status === "PENDING") await bookingsRepository.cancel(tx, id);
+      if (booking.status === "PENDING") {
+        await bookingsRepository.cancel(tx, id);
+        await paymentsRepository.checkNow(tx, id, await bookingsRepository.readClock(tx));
+      }
     });
     seatUpdates.publish(event.id, seatIds);
     return this.getOwn(id, userId);

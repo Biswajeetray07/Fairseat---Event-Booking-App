@@ -44,7 +44,7 @@ interface PosterUpload {
 export async function uploadPoster(id: string, file: File): Promise<OwnEventDetail> {
   const upload = await api<PosterUpload>(`${path(id)}/poster/upload`, {
     method: "POST",
-    body: { contentType: file.type },
+    body: { contentType: file.type, size: file.size },
     auth: true,
   });
 
@@ -52,7 +52,8 @@ export async function uploadPoster(id: string, file: File): Promise<OwnEventDeta
   try {
     stored = await fetch(upload.uploadUrl, {
       method: "PUT",
-      // Must be the type the link was made for, or storage refuses the file
+      // The type and size must be the ones the link was made for, or storage refuses the file.
+      // The browser sends the size by itself.
       headers: { "Content-Type": file.type },
       body: file,
     });

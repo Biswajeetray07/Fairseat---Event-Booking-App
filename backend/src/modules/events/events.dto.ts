@@ -32,7 +32,7 @@ export interface EventPageDTO {
 
 /** What the web app needs to upload a poster straight to file storage. */
 export interface PosterUploadDTO {
-  /** Send the file here with PUT, and with the same Content-Type that was asked for. */
+  /** Send the file here with PUT. Its type and size must be the ones that were announced. */
   uploadUrl: string;
   /** Send this back afterwards, so the poster can be checked and attached to the event. */
   key: string;

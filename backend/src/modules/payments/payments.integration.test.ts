@@ -13,7 +13,7 @@ import { prisma } from "../../lib/prisma.js";
 import { SIGNATURE_HEADER, signMessage } from "../../service/payment/fake-pay.signature.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
 import { eventsService } from "../events/events.service.js";
-import { checkUnansweredPayments, sendDueRefunds } from "./payments.jobs.js";
+import { checkOpenPayments, sendDueRefunds } from "./payments.jobs.js";
 
 // The real app, a real PostgreSQL database, and our fake payment provider over real HTTP.
 // Most tests send the provider's webhook themselves, to control exactly when it arrives.
@@ -185,6 +185,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   fakePay.problems.checkoutsFail = false;
   fakePay.problems.refundsFail = false;
+  fakePay.problems.refundsPending = false;
   buyer = (await createAccount("BUYER")).authorization;
   otherBuyer = (await createAccount("BUYER")).authorization;
   eventId = await createEvent();
@@ -335,10 +336,105 @@ describe("the provider's webhook", { timeout: 60_000 }, () => {
       data: { nextCheckAt: new Date(Date.now() - 60_000) },
     });
 
-    await checkUnansweredPayments();
+    await checkOpenPayments();
 
     expect((await getBooking(bookingId, buyer)).status).toBe("CONFIRMED");
     expect(await countTickets(bookingId)).toBe(1);
+  });
+});
+
+describe("the checkout page", { timeout: 60_000 }, () => {
+  /** Tries to pay on the page, like a buyer who left it open. Returns the page's status. */
+  async function payOnPage(payment: FakePayment): Promise<number> {
+    const url = new URL(`/checkout/${payment.providerPaymentId}/pay`, env.FAKE_PAY_URL);
+    return (await fetch(url, { method: "POST", redirect: "manual" })).status;
+  }
+
+  async function openCheckout(): Promise<{ bookingId: string; payment: FakePayment }> {
+    const bookingId = await holdSeats(buyer, [seatIds[0]]);
+    const res = await startPayment(buyer, bookingId);
+    return { bookingId, payment: atProvider(res.body.data.id) };
+  }
+
+  it("closes when the buyer releases the seats", async () => {
+    const { bookingId, payment } = await openCheckout();
+    await request(app).delete(`/api/bookings/${bookingId}`).set("Authorization", buyer);
+
+    await checkOpenPayments();
+
+    expect(await payOnPage(payment)).toBe(410);
+    expect((await getBooking(bookingId, buyer)).payment.status).toBe("FAILED");
+  });
+
+  it("closes when the hold runs out, and not before", async () => {
+    const bookingId = await holdSeats(buyer, [seatIds[0]]);
+    // Ends before the usual check after 2 minutes
+    const expiresAt = new Date(Date.now() + 90_000);
+    await prisma.booking.update({ where: { id: bookingId }, data: { expiresAt } });
+    const payment = atProvider((await startPayment(buyer, bookingId)).body.data.id);
+    const where = { id: payment.paymentId };
+    expect((await prisma.payment.findUniqueOrThrow({ where })).nextCheckAt).toEqual(expiresAt);
+
+    // A check during the hold leaves the page open, and plans the next one for the end
+    const past = new Date(Date.now() - 60_000);
+    await prisma.payment.update({ where, data: { nextCheckAt: past } });
+    await checkOpenPayments();
+    expect(payment.closed).toBe(false);
+    expect((await prisma.payment.findUniqueOrThrow({ where })).nextCheckAt).toEqual(expiresAt);
+
+    await expireHold(bookingId);
+    await prisma.payment.update({ where, data: { nextCheckAt: past } });
+    await checkOpenPayments();
+    expect(await payOnPage(payment)).toBe(410);
+    expect((await getBooking(bookingId, buyer)).payment.status).toBe("FAILED");
+  });
+
+  it("still leads to a refund if the buyer paid just before it closed", async () => {
+    const { bookingId, payment } = await openCheckout();
+    payment.paid = true;
+    await request(app).delete(`/api/bookings/${bookingId}`).set("Authorization", buyer);
+
+    await checkOpenPayments();
+
+    expect(await getBooking(bookingId, buyer)).toMatchObject({
+      status: "CANCELLED",
+      payment: { status: "SUCCEEDED", refund: { reason: "BOOKING_CANCELLED", amount: PRICE } },
+    });
+  });
+
+  it("closes for everyone in one run, even if the provider has a problem with some", async () => {
+    // The provider does not know the first 12, so closing them fails
+    const past = new Date(Date.now() - 60_000);
+    const bookings = await prisma.booking.createManyAndReturn({
+      data: Array.from({ length: 12 }, () => ({
+        userId: organizerId,
+        eventId,
+        status: "CANCELLED" as const,
+        total: PRICE,
+        expiresAt: past,
+      })),
+    });
+    const bookingIds = bookings.map(({ id }) => id);
+    await prisma.payment.createMany({
+      data: bookingIds.map((id) => ({
+        bookingId: id,
+        providerPaymentId: `unknown_${id}`,
+        status: "PENDING" as const,
+        amount: PRICE,
+        currency: "INR",
+        nextCheckAt: past,
+      })),
+    });
+    const { bookingId, payment } = await openCheckout();
+    await request(app).delete(`/api/bookings/${bookingId}`).set("Authorization", buyer);
+
+    await checkOpenPayments();
+
+    expect(payment.closed).toBe(true);
+    const stillDue = await prisma.payment.count({
+      where: { bookingId: { in: bookingIds }, nextCheckAt: { lte: new Date() } },
+    });
+    expect(stillDue).toBe(0);
   });
 });
 
@@ -425,6 +521,23 @@ describe("refunds", { timeout: 60_000 }, () => {
       payment: { refund: { amount: 100, reason: "AMOUNT_MISMATCH" } },
     });
     expect((await hold(otherBuyer, [seatIds[0]])).status).toBe(201);
+  });
+
+  it("are only done once the provider says so, and are not sent twice", async () => {
+    const { bookingId, payment } = await holdAndPay(buyer, [seatIds[0]]);
+    await request(app).delete(`/api/bookings/${bookingId}`).set("Authorization", buyer);
+    await sendWebhook(payment);
+
+    fakePay.problems.refundsPending = true;
+    await makeRefundDue(payment.paymentId);
+    await sendDueRefunds();
+    expect((await getBooking(bookingId, buyer)).payment.refund.status).toBe("SENDING");
+
+    fakePay.problems.refundsPending = false;
+    await makeRefundDue(payment.paymentId);
+    await sendDueRefunds();
+    expect((await getBooking(bookingId, buyer)).payment.refund.status).toBe("SUCCEEDED");
+    expect(refundsAtProvider(payment)).toEqual([PRICE]);
   });
 
   it("are sent again after a failure, and only once when they work", async () => {

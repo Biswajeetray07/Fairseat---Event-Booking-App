@@ -16,5 +16,8 @@ export const KEY_LIFETIME_MS = 24 * 60 * 60 * 1000;
 /** How long to wait for the provider's message before asking the provider ourselves. */
 export const PAYMENT_CHECK_SECONDS = 2 * 60;
 
-/** The wait before a refund is sent again. It doubles after every attempt, up to about an hour. */
+/** How many payments or refunds a job takes at a time. */
+export const JOB_BATCH_SIZE = 10;
+
+/** The wait before a refund is tried or asked about again. It doubles every time, up to an hour. */
 export const REFUND_RETRY_SECONDS = 30;

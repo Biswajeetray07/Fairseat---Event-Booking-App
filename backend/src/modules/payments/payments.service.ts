@@ -121,6 +121,7 @@ export class PaymentsService {
         amount: booking.total,
         currency: booking.seats[0].seat.tier.currency,
         now,
+        holdEndsAt: booking.expiresAt,
       }));
     return { type: "STARTED", payment, description: booking.event.title };
   }

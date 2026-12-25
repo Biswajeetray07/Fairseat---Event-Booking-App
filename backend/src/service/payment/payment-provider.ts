@@ -13,6 +13,9 @@ export interface ProviderPayment extends PaidPayment {
   status: "PENDING" | "SUCCEEDED" | "EXPIRED";
 }
 
+/** Pending: the provider has accepted the refund, but the money is not on its way yet. */
+export type RefundProgress = "PENDING" | "SUCCEEDED";
+
 /** The message a provider sends us when a payment succeeds. */
 export interface PaidEvent extends PaidPayment {
   /** The same when the provider sends the message again. */
@@ -44,7 +47,13 @@ export interface PaymentProvider {
     request: CheckoutRequest,
   ): Promise<{ providerPaymentId: string; checkoutUrl: string }>;
   getPayment(providerPaymentId: string): Promise<ProviderPayment>;
-  refund(request: RefundRequest): Promise<void>;
+  /**
+   * Stops the checkout page from taking money, and says how the payment ended. The buyer may
+   * have paid just before. Closing a page again is fine.
+   */
+  closeCheckout(providerPaymentId: string): Promise<ProviderPayment>;
+  /** Sends the refund, or says how it is going if it was sent before. */
+  refund(request: RefundRequest): Promise<RefundProgress>;
   /** Refuses a message the provider did not send. Null if it is not about a finished payment. */
   readWebhook(rawBody: Buffer, headers: IncomingHttpHeaders): PaidEvent | null;
 }

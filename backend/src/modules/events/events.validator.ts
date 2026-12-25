@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { cursorSchema } from "./events.cursor.js";
-import { POSTER_TYPES } from "./events.poster.js";
+import { MAX_POSTER_BYTES, POSTER_TYPES } from "./events.poster.js";
 
 export const MAX_SEATS_PER_EVENT = 5000;
 
@@ -91,6 +91,8 @@ export type UpdateEventInput = z.infer<typeof updateEventSchema>;
 
 export const posterUploadSchema = z.object({
   contentType: z.enum(POSTER_TYPES, "Posters must be JPEG, PNG or WebP images"),
+  /** In bytes. The upload link only accepts a file of exactly this size. */
+  size: z.int().positive().max(MAX_POSTER_BYTES, "A poster can be at most 5 MB"),
 });
 
 export type PosterUploadInput = z.infer<typeof posterUploadSchema>;
