@@ -48,8 +48,7 @@ export async function checkInvariants(): Promise<boolean> {
   return (await runAlongside("npx tsx load/check-invariants.ts")) === 0;
 }
 
-async function startApi(baseUrl: string): Promise<void> {
-  await import("../src/server.js");
+export async function waitForApi(baseUrl: string): Promise<void> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
     const isUp = await fetch(`${baseUrl}/healthz`).then(
       (res) => res.ok,
@@ -63,6 +62,17 @@ async function startApi(baseUrl: string): Promise<void> {
 
 /** Runs the test while the API is up, then removes the database and ends this process. */
 export async function withLocalApi(test: () => Promise<boolean>): Promise<never> {
+  return withLocalDatabase(async (baseUrl) => {
+    await import("../src/server.js");
+    await waitForApi(baseUrl);
+    return test();
+  });
+}
+
+/** The same without the API, for a test that starts it by itself. */
+export async function withLocalDatabase(
+  test: (baseUrl: string) => Promise<boolean>,
+): Promise<never> {
   const { BASE_URL: baseUrl, DATABASE_URL: databaseUrl } = process.env;
   if (!baseUrl || new URL(databaseUrl ?? "postgresql://none").hostname !== "localhost") {
     throw new Error("Start this through its npm script, so it uses the local database");
@@ -78,8 +88,7 @@ export async function withLocalApi(test: () => Promise<boolean>): Promise<never>
   try {
     run(START_DATABASE);
     run("npx prisma migrate deploy");
-    await startApi(baseUrl);
-    passed = await test();
+    passed = await test(baseUrl);
   } catch (error) {
     console.error(error);
   } finally {

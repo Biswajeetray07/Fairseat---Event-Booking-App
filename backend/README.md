@@ -76,7 +76,7 @@ Tests use a second database on the same server, named after the first with `_tes
 
 ```
 fake-pay/        Fake payment provider: a separate server, for development only
-load/            Load tests
+load/            Load tests and crash tests
 prisma/          Database schema, migrations and demo data
 src/
   config/        Environment variables, CORS and mail settings
@@ -514,6 +514,8 @@ Two [background jobs](#background-jobs) run every 10 seconds:
 - **Refunds** are sent, and tried again until the provider says that the money was sent back. A refund that is still pending there is not shown as done.
 - **Open payments** are checked with the provider after 2 minutes, in case a webhook never arrived. The checkout pages of holds that are over are closed.
 
+The API was [killed at every one of these steps](#crashes-at-every-step-of-a-payment) to check this.
+
 Not covered: a bank can send a refund back days after Stripe has called it done. Stripe reports that in its dashboard, and FairSeat does not notice it.
 
 ## Load tests
@@ -557,6 +559,14 @@ The people run in Docker too, because connections from Windows were cut once abo
 - The database is checked about ten times a second: nobody is let in out of order, and never more people are picking than there are free seats.
 
 The logs of all the servers are saved in `load/logs`. The rate limits are off in this test, because everyone has the same address. A frozen server rarely wakes up exactly between two steps of letting people in, so that case has its own test in `waiting-room.turns.integration.test.ts`.
+
+To kill the API at every step of a payment, which needs only Docker:
+
+```sh
+npm run load:crash
+```
+
+It runs the API in a process of its own and the fake payment provider in another, so the provider remembers every payment. `load/crash-points.ts` stops the API right before or after a method, such as the one that sends a refund, and then the process is killed. The code of the API itself knows nothing about this. Everything the servers print is saved in `load/logs/crash-payments.log`.
 
 To see which step of a refused booking uses the most processor time in the API:
 
@@ -655,6 +665,31 @@ What broke on the way there:
 | Problem | Cause | Fix |
 |---|---|---|
 | About 5,000 requests were cut, and 95% knew their place only after 12 s | The people ran on Windows. Connections were cut once about 1,000 were open, probably by Docker Desktop. Nginx never saw them, and the API answered the others in about 0.03 s. | The people run inside Docker, next to Nginx |
+
+### Crashes at every step of a payment
+
+`npm run load:crash` killed the API 38 times on the same laptop: 30 times at an exact step, and 8 times at a random moment while 10 new buyers were busy. This is a single run.
+
+| Killed while | Crashes | How it went on | Everyone ended with |
+|---|---|---|---|
+| Starting to pay | 5 | The buyer asks again with the same key | Their 2 tickets |
+| Handling the provider's message | 6 | The provider sends it again | Their 2 tickets |
+| Asking the provider, because the message was lost | 3 | A job asks again | Their 2 tickets |
+| Refunding a buyer who had released the seats | 7 | A job sends the refund again with the same key | One full refund |
+| Closing the checkout page of someone who never paid | 2 | A job closes it again | Nothing paid, no tickets |
+| Swapping a returned ticket | 7 | The provider sends its message again, and a job sends the refund | The buyer has the ticket, and the seller their money |
+
+Of the 80 buyers during the random crashes, 54 got their tickets, 13 got a full refund and 13 never paid.
+
+- **The money is compared with the provider.** What we kept has to be exactly the price of the valid tickets. A payment that ended in nothing and a refund that was sent twice would both break that rule.
+- **The hardest moment is right after a refund was sent,** before we have saved that. We cannot know if it went out, so it is sent again with the same key, and the provider does not pay twice.
+- **The invariant check found no problems** after all 38 crashes.
+
+What this does not show:
+
+- The payment provider is our own fake one, not Stripe.
+- There was one API server and no Redis.
+- The waits were skipped. In real life, a buyer who sends the same key again can be told to wait for up to a minute after a crash, a lost message is noticed after about 2 minutes, and a refund is tried again after 30 seconds.
 
 ### Making the answer "seat taken" cheaper
 

@@ -36,6 +36,7 @@
     "load:waiting-room": "tsx --env-file=load/cluster.env load/measure-waiting-room.ts",
     "load:steps": "tsx --env-file=load/local.env load/measure-steps.ts",
     "load:seat-maps": "tsx --env-file=load/local.env load/measure-seat-maps.ts",
+    "load:crash": "tsx --env-file=load/local.env load/crash-payments.ts",
     "load:compare": "tsx --env-file=load/local.env load/compare-locking.ts",
     "load:search": "tsx --env-file=load/local.env load/measure-search.ts",
     "load:browse": "tsx --env-file=load/local.env --env-file=load/redis.env load/measure-browsing.ts"

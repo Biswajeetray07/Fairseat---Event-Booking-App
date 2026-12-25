@@ -11,7 +11,7 @@ const CHECKOUT_LIFETIME_MS = 30 * 60 * 1000;
 const LATE_WEBHOOK_MS = 15_000;
 const WEBHOOK_TIMEOUT_MS = 10_000;
 /** How long to wait before each new try when our API does not answer a webhook with success. */
-const RETRY_DELAYS_MS = [5_000, 30_000, 2 * 60_000];
+const DEFAULT_RETRY_DELAYS_MS = [5_000, 30_000, 2 * 60_000];
 
 export interface FakePayment {
   providerPaymentId: string;
@@ -33,6 +33,8 @@ interface FakePayOptions {
   baseUrl: string;
   webhookUrl: string;
   secret: string;
+  /** Tests that crash our API make these shorter. */
+  retryDelaysMs?: number[];
 }
 
 const checkoutRequest = z.object({
@@ -51,7 +53,12 @@ const payRequest = z.object({
   webhook: z.enum(["once", "repeated", "late", "never"]).default("once"),
 });
 
-export function createFakePay({ baseUrl, webhookUrl, secret }: FakePayOptions) {
+export function createFakePay({
+  baseUrl,
+  webhookUrl,
+  secret,
+  retryDelaysMs = DEFAULT_RETRY_DELAYS_MS,
+}: FakePayOptions) {
   const payments = new Map<string, FakePayment>();
   /** Tests change these to see how our API handles a provider with problems. */
   const problems = { checkoutsFail: false, refundsFail: false, refundsPending: false };
@@ -90,8 +97,8 @@ export function createFakePay({ baseUrl, webhookUrl, secret }: FakePayOptions) {
     } catch {
       // Our API is not running or too slow. Try again below.
     }
-    if (attempt < RETRY_DELAYS_MS.length) {
-      setTimeout(() => void sendWebhook(payment, attempt + 1), RETRY_DELAYS_MS[attempt]).unref();
+    if (attempt < retryDelaysMs.length) {
+      setTimeout(() => void sendWebhook(payment, attempt + 1), retryDelaysMs[attempt]).unref();
     }
   }
 
