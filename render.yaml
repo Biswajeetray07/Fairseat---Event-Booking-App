@@ -30,6 +30,8 @@ services:
         value: production
       - key: SERVE_WEB_APP
         value: 'true'
+      # Render does not say how many proxies it uses. Count the addresses in "x-forwarded-for" in
+      # the logs of a normal visit and change this if it is not 1, or strangers share rate limits.
       - key: TRUST_PROXY
         value: '1'
 
@@ -60,7 +62,7 @@ services:
       - key: DEMO_BUYERS
         value: '150'
 
-      # There is no file storage online yet
+      # Left out online: posters need file storage, and booking works the same without them
       - key: POSTERS_ENABLED
         value: 'false'
 

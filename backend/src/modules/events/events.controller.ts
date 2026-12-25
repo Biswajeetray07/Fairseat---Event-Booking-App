@@ -2,9 +2,9 @@ import type { Request, Response } from "express";
 import { sendSuccess, sendSuccessJson } from "../../lib/response.js";
 import { currentUser } from "../../middleware/authenticate.js";
 import type {
-  EventDetailDTO,
   EventStatsDTO,
   EventSummaryDTO,
+  OwnEventDetailDTO,
   PosterUploadDTO,
 } from "./events.dto.js";
 import { eventsService } from "./events.service.js";
@@ -39,7 +39,7 @@ export class EventsController {
   /** GET /api/organizer/events/:id */
   getOwn = async (req: EventRequest, res: Response): Promise<void> => {
     const event = await eventsService.getOwn(req.params.id, currentUser(req).id);
-    sendSuccess<EventDetailDTO>(res, event);
+    sendSuccess<OwnEventDetailDTO>(res, event);
   };
 
   /** GET /api/organizer/events/:id/stats */
@@ -51,13 +51,13 @@ export class EventsController {
   /** POST /api/organizer/events */
   create = async (req: Request, res: Response): Promise<void> => {
     const event = await eventsService.create(currentUser(req).id, req.body);
-    sendSuccess<EventDetailDTO>(res, event, 201);
+    sendSuccess<OwnEventDetailDTO>(res, event, 201);
   };
 
   /** PATCH /api/organizer/events/:id */
   update = async (req: EventRequest, res: Response): Promise<void> => {
     const event = await eventsService.update(req.params.id, currentUser(req).id, req.body);
-    sendSuccess<EventDetailDTO>(res, event);
+    sendSuccess<OwnEventDetailDTO>(res, event);
   };
 
   /** DELETE /api/organizer/events/:id */
@@ -70,14 +70,14 @@ export class EventsController {
   setWaitingRoom = async (req: EventRequest, res: Response): Promise<void> => {
     const { enabled } = req.body as SetWaitingRoomInput;
     const event = await eventsService.setWaitingRoom(req.params.id, currentUser(req).id, enabled);
-    sendSuccess<EventDetailDTO>(res, event);
+    sendSuccess<OwnEventDetailDTO>(res, event);
   };
 
   /** PUT /api/organizer/events/:id/sales */
   setSalesPaused = async (req: EventRequest, res: Response): Promise<void> => {
     const { paused } = req.body as PauseSalesInput;
     const event = await eventsService.setSalesPaused(req.params.id, currentUser(req).id, paused);
-    sendSuccess<EventDetailDTO>(res, event);
+    sendSuccess<OwnEventDetailDTO>(res, event);
   };
 
   /** POST /api/organizer/events/:id/poster/upload */
@@ -91,19 +91,19 @@ export class EventsController {
   setPoster = async (req: EventRequest, res: Response): Promise<void> => {
     const { key } = req.body as SetPosterInput;
     const event = await eventsService.setPoster(req.params.id, currentUser(req).id, key);
-    sendSuccess<EventDetailDTO>(res, event);
+    sendSuccess<OwnEventDetailDTO>(res, event);
   };
 
   /** DELETE /api/organizer/events/:id/poster */
   removePoster = async (req: EventRequest, res: Response): Promise<void> => {
     const event = await eventsService.removePoster(req.params.id, currentUser(req).id);
-    sendSuccess<EventDetailDTO>(res, event);
+    sendSuccess<OwnEventDetailDTO>(res, event);
   };
 
   /** POST /api/organizer/events/:id/publish */
   publish = async (req: EventRequest, res: Response): Promise<void> => {
     const event = await eventsService.publish(req.params.id, currentUser(req).id);
-    sendSuccess<EventDetailDTO>(res, event);
+    sendSuccess<OwnEventDetailDTO>(res, event);
   };
 }
 

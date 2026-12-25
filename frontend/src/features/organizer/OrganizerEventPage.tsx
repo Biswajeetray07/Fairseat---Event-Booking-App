@@ -118,7 +118,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
           <EventSales eventId={event.id} />
           <SalesPause event={event} />
           <WaitingRoomSwitch event={event} />
-          <PosterEditor event={event} />
+          {event.canUploadPoster && <PosterEditor event={event} />}
         </>
       ) : (
         <>
@@ -145,7 +145,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
             </ul>
           </section>
           <WaitingRoomSwitch event={event} />
-          <PosterEditor event={event} />
+          {event.canUploadPoster && <PosterEditor event={event} />}
         </>
       )}
     </>

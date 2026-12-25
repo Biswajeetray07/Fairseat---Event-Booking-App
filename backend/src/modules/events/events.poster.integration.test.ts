@@ -1,6 +1,7 @@
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
+import { env } from "../../config/env.js";
 import { prisma } from "../../lib/prisma.js";
 import { objectStorage } from "../../service/storage/storage.service.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
@@ -104,6 +105,29 @@ describe("an event's poster", { timeout: 30_000 }, () => {
     expect(res.status).toBe(200);
     expect(res.body.data.posterUrl).toMatch(new RegExp(`/events/${eventId}/.+\\.png$`));
     expect((await publicEvent()).posterUrl).toBe(res.body.data.posterUrl);
+  });
+
+  it("cannot be uploaded where there is no file storage, and the organizer is told so", async () => {
+    const ownEvent = async () => {
+      const res = await request(app)
+        .get(`/api/organizer/events/${eventId}`)
+        .set("Authorization", organizer.authorization);
+      return res.body.data;
+    };
+    expect((await ownEvent()).canUploadPoster).toBe(true);
+
+    env.POSTERS_ENABLED = false;
+    try {
+      expect((await ownEvent()).canUploadPoster).toBe(false);
+      const res = await request(app)
+        .post(path("/upload"))
+        .set("Authorization", organizer.authorization)
+        .send({ contentType: "image/png", size: 1000 });
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe("POSTERS_OFF");
+    } finally {
+      env.POSTERS_ENABLED = true;
+    }
   });
 
   it("cannot be swapped afterwards with the upload link, which still works", async () => {

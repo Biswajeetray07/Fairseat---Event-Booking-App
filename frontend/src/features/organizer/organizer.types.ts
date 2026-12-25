@@ -9,6 +9,8 @@ export interface OwnEvent extends EventSummary {
 
 export interface OwnEventDetail extends EventDetail {
   status: EventStatus;
+  /** False where the app runs without file storage. */
+  canUploadPoster: boolean;
 }
 
 /** Blocks of seats. The server creates every seat in them. */

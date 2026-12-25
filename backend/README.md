@@ -219,6 +219,8 @@ Images do not pass through the API, and they are not stored in the database:
 3. The organizer tells the API the upload is done. The API then checks what storage really received: at most 5 MB, and an image of the promised type, judged by its first bytes and not by its name. A file that fails is deleted.
 4. The API copies the file from the private `uploads/` folder to the public `events/` folder, and checks the copy as well. The upload link still works for a few minutes, but it can never reach the copy, so nobody can swap a poster after it was checked.
 
+Without file storage, set `POSTERS_ENABLED=false`. Uploads are then refused, and `canUploadPoster` tells the web app to leave them out. The version that goes online runs like this.
+
 The event only stores the file's key. `posterUrl` in the answers is `STORAGE_PUBLIC_URL` plus that key, so a CDN can be put in front of storage without changing any code. A poster can still change after the event is published, because it affects neither seats nor prices.
 
 | Error code | Status | Meaning |

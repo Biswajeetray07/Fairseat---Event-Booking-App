@@ -58,7 +58,7 @@ export function detectImageType(bytes: Uint8Array): PosterType | null {
   return isWebp ? "image/webp" : null;
 }
 
-/** The address a browser loads the poster from. In production this is a CDN. */
+/** The address a browser loads the poster from. */
 export function posterUrl(posterPath: string | null): string | null {
   return posterPath === null ? null : `${env.STORAGE_PUBLIC_URL}/${posterPath}`;
 }

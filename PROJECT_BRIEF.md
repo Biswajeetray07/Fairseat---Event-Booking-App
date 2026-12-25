@@ -2,9 +2,9 @@
 
 This is the starting point for anyone, human or AI, joining the project. It says what we are building, why, which decisions are settled, and what "done" means at each stage.
 
-- **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done except for the CDN: search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader). Stage 5 is done: every payment ended in tickets or a full refund when [the API was killed at every step of a payment](backend/README.md#crashes-at-every-step-of-a-payment).
+- **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done, without the CDN (see the next step): search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader). Stage 5 is done: every payment ended in tickets or a full refund when [the API was killed at every step of a payment](backend/README.md#crashes-at-every-step-of-a-payment).
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** all five stages are built, except for the CDN for posters, which waits for hosting. Next, the app goes online.
+- **Next step:** all five stages are built. Next, the app goes online. Posters stay a local feature and the CDN is left out on purpose, because neither is part of the booking problem this project is about.
 
 Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
 
@@ -99,7 +99,7 @@ Also: show the naive version selling a seat twice, then compare row locks with o
 
 ### Stage 2: fast reads
 
-Add event search, indexes, Redis caching, and object storage with a CDN for posters.
+Add event search, indexes, Redis caching, and object storage for posters. A CDN in front of it was planned and then left out.
 
 Done when search is fast with 1 million events, with query plans and timings from before and after.
 
@@ -138,7 +138,7 @@ Write a check for these that can run after every load test and crash test.
 ## 7. Architecture (final shape, reached by stage 5)
 
 ```
-Browser ──▶ CDN (posters, static files)
+Browser
    │
    ▼
  Nginx (HTTPS, routing, load balancing, basic limits)
@@ -147,7 +147,7 @@ Browser ──▶ CDN (posters, static files)
    ├──▶ API 2 ─┼──▶ PgBouncer ──▶ PostgreSQL (source of truth)
    └──▶ API 3 ─┤
                ├──▶ Redis (cache, rate limits, pub/sub)
-               └──▶ Object storage (posters)
+               └──▶ Object storage (posters, local only)
 
  Worker (jobs saved in PostgreSQL) ──▶ emails, refunds, waitlist offers, cleanup
 ```
@@ -162,7 +162,7 @@ Browser ──▶ CDN (posters, static files)
 | Idempotency | No double charges or duplicate tickets | 1 |
 | Indexing, query complexity | Event search | 2 |
 | Caching | Event pages and search results | 2 |
-| Object storage, CDN | Posters | 2 |
+| Object storage | Posters, not used online | 2 |
 | Load balancing, proxy, gateway | Nginx in front of three API servers | 3 |
 | Connection pooling | Many servers sharing limited Postgres connections | 3 |
 | SSE, compared with WebSocket and polling | Seat map and queue position, since updates flow one way | 1, 3, 4 |
@@ -312,4 +312,4 @@ Replace `[X]` only with a measured number.
 | Hold limit | 3 unpaid holds per person per event in an hour |
 | Return cutoff | 24 hours before the event |
 | Who can return a shared ticket | Only the original buyer, since refunds go to their card. The friend must share it back first. |
-| Hosting | Decide after stage 4 |
+| Hosting | Render, with a Neon database of its own. See `render.yaml`. |

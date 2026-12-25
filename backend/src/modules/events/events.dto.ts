@@ -1,3 +1,4 @@
+import { env } from "../../config/env.js";
 import { waitingRoomOpensAt } from "../waiting-room/waiting-room.schedule.js";
 import { posterUrl } from "./events.poster.js";
 import type { EventDetailRecord, EventSummaryRecord, TierSales } from "./events.repository.js";
@@ -31,6 +32,12 @@ export interface EventDetailDTO extends EventSummaryDTO {
   organizerName: string | null;
   seatCount: number;
   priceTiers: { id: string; name: string; price: number; currency: string }[];
+}
+
+/** What only the event's organizer sees. */
+export interface OwnEventDetailDTO extends EventDetailDTO {
+  /** False where the app runs without file storage. */
+  canUploadPoster: boolean;
 }
 
 export interface EventPageDTO {
@@ -78,6 +85,10 @@ export function toEventDetailDTO(event: EventDetailRecord): EventDetailDTO {
     seatCount: event._count.seats,
     priceTiers: event.priceTiers,
   };
+}
+
+export function toOwnEventDetailDTO(event: EventDetailRecord): OwnEventDetailDTO {
+  return { ...toEventDetailDTO(event), canUploadPoster: env.POSTERS_ENABLED };
 }
 
 interface SalesDTO {

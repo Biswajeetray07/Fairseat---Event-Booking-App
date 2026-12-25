@@ -15,10 +15,12 @@ import {
   toEventDetailDTO,
   toEventStatsDTO,
   toEventSummaryDTO,
+  toOwnEventDetailDTO,
   type EventDetailDTO,
   type EventPageDTO,
   type EventStatsDTO,
   type EventSummaryDTO,
+  type OwnEventDetailDTO,
   type PosterUploadDTO,
 } from "./events.dto.js";
 import {
@@ -107,8 +109,8 @@ export class EventsService {
     return events.map(toEventSummaryDTO);
   }
 
-  async getOwn(id: string, organizerId: string): Promise<EventDetailDTO> {
-    return toEventDetailDTO(await this.findOwned(id, organizerId));
+  async getOwn(id: string, organizerId: string): Promise<OwnEventDetailDTO> {
+    return toOwnEventDetailDTO(await this.findOwned(id, organizerId));
   }
 
   /** Seats sold and money made. Only for the organizer of the event. */
@@ -117,7 +119,7 @@ export class EventsService {
     return toEventStatsDTO(await eventsRepository.findSalesByTier(id));
   }
 
-  async create(organizerId: string, input: CreateEventInput): Promise<EventDetailDTO> {
+  async create(organizerId: string, input: CreateEventInput): Promise<OwnEventDetailDTO> {
     checkSaleOpensBeforeStart(input);
 
     const { layout, ...fields } = input;
@@ -128,10 +130,14 @@ export class EventsService {
         { code: "EVENT_LIMIT" },
       );
     }
-    return toEventDetailDTO(event);
+    return toOwnEventDetailDTO(event);
   }
 
-  async update(id: string, organizerId: string, input: UpdateEventInput): Promise<EventDetailDTO> {
+  async update(
+    id: string,
+    organizerId: string,
+    input: UpdateEventInput,
+  ): Promise<OwnEventDetailDTO> {
     const event = await this.findOwned(id, organizerId);
     if (event.status === "PUBLISHED") throw alreadyPublishedError();
 
@@ -144,7 +150,7 @@ export class EventsService {
     const updated = await eventsRepository.updateDraft(id, organizerId, changes, layout);
     // It was published after the check above
     if (!updated) throw alreadyPublishedError();
-    return toEventDetailDTO(updated);
+    return toOwnEventDetailDTO(updated);
   }
 
   /** Only a draft, because people may have bought tickets for a published event. */
@@ -155,7 +161,11 @@ export class EventsService {
   }
 
   /** Can also change after publishing, but not once sales are open. */
-  async setWaitingRoom(id: string, organizerId: string, enabled: boolean): Promise<EventDetailDTO> {
+  async setWaitingRoom(
+    id: string,
+    organizerId: string,
+    enabled: boolean,
+  ): Promise<OwnEventDetailDTO> {
     await this.findOwned(id, organizerId);
     if (!(await eventsRepository.setWaitingRoom(id, organizerId, enabled))) {
       throw new ConflictError(
@@ -171,7 +181,11 @@ export class EventsService {
    * Stops new sales, or lets them go on. Whoever is holding seats can still pay for them. People in
    * the waiting room keep their places, but nobody else is let in.
    */
-  async setSalesPaused(id: string, organizerId: string, paused: boolean): Promise<EventDetailDTO> {
+  async setSalesPaused(
+    id: string,
+    organizerId: string,
+    paused: boolean,
+  ): Promise<OwnEventDetailDTO> {
     await this.findOwned(id, organizerId);
     if (!(await eventsRepository.setSalesPaused(id, organizerId, paused))) {
       throw new ConflictError("A draft has no sales to pause", { code: "EVENT_NOT_PUBLISHED" });
@@ -210,7 +224,7 @@ export class EventsService {
    * for another one, even while we are looking at it. No link can reach the copy, so the check
    * of the copy is the one that counts.
    */
-  async setPoster(id: string, organizerId: string, uploadKey: string): Promise<EventDetailDTO> {
+  async setPoster(id: string, organizerId: string, uploadKey: string): Promise<OwnEventDetailDTO> {
     const event = await this.findOwned(id, organizerId);
 
     const type = typeOfUploadKey(id, uploadKey);
@@ -230,7 +244,7 @@ export class EventsService {
     return this.getOwn(id, organizerId);
   }
 
-  async removePoster(id: string, organizerId: string): Promise<EventDetailDTO> {
+  async removePoster(id: string, organizerId: string): Promise<OwnEventDetailDTO> {
     const event = await this.findOwned(id, organizerId);
     await eventsRepository.setPoster(id, null);
     await eventsCache.clear(id);
@@ -269,7 +283,7 @@ export class EventsService {
   }
 
   /** Publishing twice is fine: the second time changes nothing. */
-  async publish(id: string, organizerId: string): Promise<EventDetailDTO> {
+  async publish(id: string, organizerId: string): Promise<OwnEventDetailDTO> {
     const event = await this.findOwned(id, organizerId);
     if (event.status === "DRAFT") {
       if (event.startsAt <= new Date()) {
