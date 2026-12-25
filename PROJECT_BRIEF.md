@@ -1,12 +1,12 @@
 # FairSeat: project brief
 
-This is the starting point for anyone, human or AI, joining the project. It says what we are building, why, which decisions are settled, and what "done" means at each stage.
+This is the plan of the project. It says what we are building, why, which decisions are settled, and what "done" means at each stage.
 
 - **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done, without the CDN (see the next step): search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader). Stage 5 is done: every payment ended in tickets or a full refund when [the API was killed at every step of a payment](backend/README.md#crashes-at-every-step-of-a-payment).
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** all five stages are built. Next, the app goes online. Posters stay a local feature and the CDN is left out on purpose, because neither is part of the booking problem this project is about.
+- **Next step:** all five stages are built, and the app is [online](https://fairseat-f0zo.onrender.com) on one free server, without Redis. Posters stay a local feature and the CDN is left out on purpose, because neither is part of the booking problem this project is about.
 
-Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
+Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 11 lists what is still open.
 
 ## 1. What we are building
 
@@ -114,8 +114,6 @@ Done when one server can be stopped during a load test and booking still works, 
 Add the waiting room, rate limiting, leader election and the "Start the rush" demo.
 
 Done when sending extra requests gives a bot account no better place in line, and only one server admits people at a time, even after that server is killed, or paused and then resumed.
-
-**The project is ready for a resume at this point.**
 
 ### Stage 5: fairness and recovery
 
@@ -295,14 +293,7 @@ Development must cost nothing.
 - Run large load tests on the laptop only, never against paid or free hosting.
 - Keep secrets in `.env`, which git ignores, and commit only `.env.example`.
 
-## 11. Resume description
-
-> **FairSeat – Fair Ticketing Platform for High-Demand Events**
-> Built a ticketing platform with live seat selection, a randomized waiting room and face-value returns. Scaled it from one server to a load-balanced setup using caching, queues and connection pooling, handling [X] concurrent buyers with zero double bookings.
-
-Replace `[X]` only with a measured number.
-
-## 12. Still open
+## 11. Still open
 
 | Question | Suggested default |
 |---|---|

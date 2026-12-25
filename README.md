@@ -4,7 +4,9 @@
 
 A web app for buying numbered seats at high-demand live events. Everyone gets a fair chance, a seat is never sold twice, and nobody pays without getting either a ticket or a refund.
 
-This is a portfolio project. It is not online yet, payments run in Stripe's sandbox, and no real money ever moves.
+**Try it: [fairseat-f0zo.onrender.com](https://fairseat-f0zo.onrender.com).** The quickest look is the [rush demo](https://fairseat-f0zo.onrender.com/demo), which needs no account. The free server sleeps when nobody visits, so the first page can take about a minute.
+
+This is a portfolio project. Payments run in Stripe's sandbox, so no real money ever moves. To buy a ticket, use the test card `4242 4242 4242 4242` with any future date and any CVC, and never a real card.
 
 ## What it does
 
@@ -97,15 +99,3 @@ Open http://localhost:5173. For the live demo, go to http://localhost:5173/demo.
 - The waiting room gives each account one place. It cannot stop a person with many accounts.
 - Checking in tickets needs a connection, and everyone at the doors uses the organizer's account.
 - An organizer cannot cancel an event and refund everyone. They can only pause its sales.
-
-## Folders
-
-```
-backend/              Express API (see backend/README.md)
-frontend/             React app (see frontend/README.md)
-nginx/                Shares requests between three API servers
-pgbouncer/            Settings for sharing database connections
-docker-compose.yml    Everything that runs in Docker on a local computer
-```
-
-The [project brief](PROJECT_BRIEF.md) explains what was planned, why, and in which order.

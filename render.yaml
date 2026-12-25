@@ -30,10 +30,10 @@ services:
         value: production
       - key: SERVE_WEB_APP
         value: 'true'
-      # Render does not say how many proxies it uses. Count the addresses in "x-forwarded-for" in
-      # the logs of a normal visit and change this if it is not 1, or strangers share rate limits.
+      # Counted on the live site, because Render does not document it: a normal visit has 3 addresses
+      # in "x-forwarded-for". If this is too low, strangers share rate limits.
       - key: TRUST_PROXY
-        value: '1'
+        value: '3'
 
       # A database of its own, never the one used for development
       - key: DATABASE_URL

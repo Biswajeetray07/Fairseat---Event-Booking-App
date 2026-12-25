@@ -23,7 +23,7 @@ Create each secret with `node -e "console.log(crypto.randomBytes(32).toString('h
 - API: http://localhost:4000/healthz. It answers 503 only if the database cannot be reached. If all connections are in use, it says `busy` with a 200, because restarting a server in the middle of a rush would only make it worse.
 - Test inbox: http://localhost:8025. Every email the app sends locally ends up here.
 
-To run the API and the web app at one address, as they will run online, build the web app with `npm run build` in `frontend/`. Then start the API with `SERVE_WEB_APP=true` and `CORS_ORIGIN=http://localhost:4000`, and open http://localhost:4000.
+To run the API and the web app at one address, as they run online, build the web app with `npm run build` in `frontend/`. Then start the API with `SERVE_WEB_APP=true` and `CORS_ORIGIN=http://localhost:4000`, and open http://localhost:4000.
 
 ### Settings that are checked online
 

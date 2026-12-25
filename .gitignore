@@ -4,9 +4,6 @@ backend/src/generated/
 # Sign-ins for load tests, created by "npm run load:prepare"
 backend/load/.data/
 
-# Instructions for AI tools, added by "stripe agent setup"
-backend/.agents/
-
 # Logs
 logs
 *.log

@@ -47,7 +47,7 @@ A feature keeps its API calls (`*.api.ts`), its types (`*.types.ts`), its data h
 
 ## Design rules
 
-The look follows the `landing-page-design` skill from [elayadesign/ai-design-skills](https://github.com/elayadesign/ai-design-skills). The main rules:
+Every page follows the same rules:
 
 - **Text** uses the named styles from `index.css`, such as `heading-3`, `title-1`, `body-3` and `caption-2`. Never set a loose size and weight.
 - **Spacing** uses only 0, 2, 4, 8, 12, 16, 24, 32, 40, 48, 64, 80 and 96 pixels. In Tailwind classes these are `0`, `0.5`, `1`, `2`, `3`, `4`, `6`, `8`, `10`, `12`, `16`, `20` and `24`.

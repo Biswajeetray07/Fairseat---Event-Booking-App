@@ -1,6 +1,4 @@
 dist
 package-lock.json
-skills-lock.json
-.agents
-.claude
+.*/
 *.md
