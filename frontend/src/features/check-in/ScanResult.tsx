@@ -88,7 +88,7 @@ export function ScanResult({ answer, onNext, onRetry }: ScanResultProps) {
         <h2 className="heading-4">{title}</h2>
         <p className="body-3 text-ink">{text}</p>
       </div>
-      {/* Waits for a tap, so a green screen from the last guest never lets the next one in */}
+      {/* A valid ticket goes away by itself after a moment, see CheckInPage */}
       <div className="flex flex-wrap justify-center gap-2">
         {outcome === "unknown" && <Button onClick={onRetry}>Check it again</Button>}
         <Button

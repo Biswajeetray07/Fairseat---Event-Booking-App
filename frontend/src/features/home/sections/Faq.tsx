@@ -44,9 +44,9 @@ const QUESTIONS = [
       "Yes. Open the ticket and create a link for it. Your friend claims the ticket with their own account and gets a new QR code, and yours stops working. The link works once, for up to 48 hours.",
   },
   {
-    question: "What if I cannot go?",
+    question: "What if I cannot go? Can I resell my ticket?",
     answer:
-      "Offer your ticket to the waitlist of the event, up to 24 hours before it starts. If someone buys it, you get back what you paid for it. If nobody does, the ticket stays yours.",
+      "Yes, for the price you paid. Offer your ticket to the waitlist of the event, up to 24 hours before it starts. If someone buys it, you get back what you paid for it. If nobody does, the ticket stays yours.",
   },
   {
     question: "The event is sold out. Can I still get a ticket?",

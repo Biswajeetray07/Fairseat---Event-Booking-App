@@ -7,6 +7,9 @@ import { cn } from "../../lib/cn";
 /** Reading a code takes a moment on older phones, and more would only drain the battery. */
 const SCANS_PER_SECOND = 10;
 
+/** A code that was out of the picture for this long counts as a new scan. */
+const OUT_OF_VIEW_MS = 2_000;
+
 interface CameraScannerProps {
   /** While this is false, the camera stays on but codes are ignored. */
   isActive: boolean;
@@ -17,12 +20,19 @@ interface CameraScannerProps {
 export function CameraScanner({ isActive, onScan }: CameraScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const hasRead = useRef(false);
+  const lastSeen = useRef({ code: "", at: 0 });
   const [state, setState] = useState<"starting" | "on" | "failed">("starting");
   const [attempt, setAttempt] = useState(0);
 
-  // The camera sees the same code many times a second, but it must count as one scan
+  // The camera sees the same code many times a second, but it must count as one scan. That is
+  // still so after the answer: the guest's phone is often in front of the camera a bit longer,
+  // and reading it again would tell someone who was just let in that their ticket is used.
   const handleRead = useEffectEvent((code: string) => {
-    if (!isActive || hasRead.current) return;
+    const now = Date.now();
+    const { code: lastCode, at } = lastSeen.current;
+    const isStillThere = code === lastCode && now - at < OUT_OF_VIEW_MS;
+    lastSeen.current = { code, at: now };
+    if (!isActive || hasRead.current || isStillThere) return;
     hasRead.current = true;
     onScan(code);
   });

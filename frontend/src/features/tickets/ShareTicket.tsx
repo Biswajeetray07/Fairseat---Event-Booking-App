@@ -29,7 +29,7 @@ function NewLink({ link }: { link: ShareLink }) {
         readOnly
         // Selects all of it, for browsers that do not allow copying with a button
         onFocus={(event) => event.target.select()}
-        hint="Send it only to the person who should get the ticket. We cannot show it again."
+        hint="Send it only to the person who should get the ticket. They open it, sign in or create an account, and claim the ticket there. We cannot show the link again."
         error={copyResult === "failed" ? "Select the link and copy it yourself." : undefined}
       />
       <Button onClick={() => void copy()}>

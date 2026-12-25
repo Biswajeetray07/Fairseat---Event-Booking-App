@@ -21,6 +21,10 @@ export function DownloadTicket({ ticket }: { ticket: Ticket }) {
         <DownloadSimpleIcon size={16} aria-hidden="true" />
         {pdf.isPending ? "Creating the PDF" : "Download as PDF"}
       </Button>
+      <p className="caption-2 text-center text-ink-tertiary">
+        For you, to print or to use offline. Its code lets one person in, once. To give the ticket
+        away, create a link for it.
+      </p>
       {pdf.isError && <FormMessage tone="error">{errorMessage(pdf.error)}</FormMessage>}
     </div>
   );

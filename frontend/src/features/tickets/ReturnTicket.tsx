@@ -18,14 +18,14 @@ function describe(ticketReturn: TicketReturn, isShared: boolean): string {
 
   switch (ticketReturn.status) {
     case "NOT_THE_BUYER":
-      return "Only the person who bought this ticket can return it, because the refund goes to them. You can give it back to them with a link.";
+      return "Only the person who bought this ticket can resell it, because the refund goes to them. You can give it back to them with a link.";
     case "CLOSED":
-      return "Tickets can only be returned until 24 hours before the event, so this one stays yours.";
+      return "Tickets can only be resold until 24 hours before the event, so this one stays yours.";
     case "LISTED":
-      return `Your ticket is offered to the waitlist until ${formatDateTime(ticketReturn.closesAt)}. If someone buys it, you get ${refund} back. Until then it stays yours, and the QR code keeps working. ${describeWaitlist(ticketReturn.peopleWaiting)}`;
+      return `Your ticket is offered to the waitlist until ${formatDateTime(ticketReturn.closesAt)}. If someone buys it, you get ${refund} back and an email. Until then it stays yours, and the QR code keeps working. ${describeWaitlist(ticketReturn.peopleWaiting)}`;
     case "NOT_LISTED":
       return isShared
-        ? "Turn off the link to this ticket first. A ticket cannot be shared and returned at the same time."
+        ? "Turn off the link to this ticket first. A ticket cannot be shared and resold at the same time."
         : `We offer it to the waitlist at the price you paid. If someone buys it, you get ${refund} back. If nobody does, you keep the ticket. ${describeWaitlist(ticketReturn.peopleWaiting)}`;
   }
 }
@@ -51,13 +51,13 @@ export function ReturnTicket({ ticket }: { ticket: Ticket }) {
     >
       <div className="flex flex-col gap-2">
         <h2 id="return-ticket-title" className="heading-6">
-          {status === "LISTED" ? "Offered for return" : "Return this ticket"}
+          {status === "LISTED" ? "On offer for resale" : "Can't go? Resell this ticket"}
         </h2>
         {ticketReturn.data ? (
           <p className="body-6 text-ink-secondary">{describe(ticketReturn.data, isShared)}</p>
         ) : (
           ticketReturn.isPending && (
-            <div role="status" aria-label="Loading whether you can return this ticket">
+            <div role="status" aria-label="Loading whether you can resell this ticket">
               <Skeleton className="h-10 rounded-xl" />
             </div>
           )
