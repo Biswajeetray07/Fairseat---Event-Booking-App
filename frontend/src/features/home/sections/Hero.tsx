@@ -5,7 +5,7 @@ import { SeatMapPreview } from "./SeatMapPreview";
 
 export function Hero() {
   return (
-    <section className="pt-16 pb-24">
+    <section className="pt-10 pb-24">
       <Container className="flex flex-col items-center gap-16">
         <div className="flex flex-col items-center gap-6 text-center">
           {/* The bottom padding stops the gradient from cutting off letters like "y" */}

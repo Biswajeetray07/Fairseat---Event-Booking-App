@@ -154,7 +154,7 @@ export function ClaimTicketPage() {
   usePageTitle("Claim a ticket");
 
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <div className="mx-auto flex max-w-xl flex-col gap-8">
         {token ? (
           <SharedTicketLoader key={token} token={token} />

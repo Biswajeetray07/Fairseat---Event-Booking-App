@@ -159,7 +159,7 @@ export function TicketsPage() {
   usePageTitle("My tickets");
 
   return (
-    <Container className="flex flex-col gap-10 pt-16">
+    <Container className="flex flex-col gap-10 pt-6">
       <div className="flex max-w-2xl flex-col gap-4">
         <h1 className="heading-4 md:heading-3">My tickets</h1>
         <p className="body-3 text-ink-secondary">

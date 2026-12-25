@@ -363,7 +363,7 @@ The page `/demo` in the web app shows a sale selling out in about a minute, with
 
 - **What is real:** the waiting room, its leader, the seat locks, the bookings, the tickets and the live seat map. It is the same code that real buyers use.
 - **What is simulated:** the buyers (`DEMO_BUYERS`) and 20 bots run inside the API server, so nothing goes over the network. Payments skip the payment provider. They do only a few things at a time, which leaves database connections for real visitors. This is a demonstration and not a load test.
-- **How long it takes depends on the database connections, not on the size of the crowd.** With the API on a laptop and the database on Neon, a run took 113 seconds with 1,000 buyers and 111 with 500. With `DATABASE_POOL_SIZE=20` in place of 10, 1,000 buyers took 65 seconds. These are single runs. A run is stopped after 2 minutes.
+- **How long it takes depends on the database connections, not on the size of the crowd.** With the API on a laptop and the database on Neon, a run took 113 seconds with 1,000 buyers and 111 with 500. With `DATABASE_POOL_SIZE=20` in place of 10, 1,000 buyers took 65 seconds. On the live site, where the server and the database are in the same region, 1,000 buyers took 34 seconds, and 95% of the holds were answered within 988 ms. These are single runs. A run is stopped after 2 minutes.
 - **One run at a time,** on all servers together. Starting is a single SQL statement on a single row, so many clicks at once start only one.
 - The event is hidden from the lists and only simulated people can join it, because the next run deletes it.
 

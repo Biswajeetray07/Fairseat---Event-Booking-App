@@ -13,7 +13,7 @@ export function LegalPage({ title, summary, children }: LegalPageProps) {
   usePageTitle(title);
 
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <article className="mx-auto flex max-w-[680px] flex-col gap-10">
         <header className="flex flex-col gap-4">
           <h1 className="heading-4 md:heading-3">{title}</h1>

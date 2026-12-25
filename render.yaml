@@ -58,9 +58,9 @@ services:
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
 
-      # The free server is small, so its rush demo has fewer buyers
+      # Measured on the free server: a rush of 1,000 sells out in about half a minute
       - key: DEMO_BUYERS
-        value: '150'
+        value: '1000'
 
       # Left out online: posters need file storage, and booking works the same without them
       - key: POSTERS_ENABLED

@@ -141,7 +141,7 @@ export function DemoPage() {
   usePageTitle("Start the rush");
 
   return (
-    <Container className="flex flex-col gap-10 pt-16">
+    <Container className="flex flex-col gap-10 pt-6">
       <header className="flex max-w-3xl flex-col gap-4">
         <h1 className="heading-4 md:heading-3">Watch a sale sell out</h1>
         <p className="body-3 text-ink-secondary">

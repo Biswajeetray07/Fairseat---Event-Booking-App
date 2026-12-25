@@ -62,7 +62,7 @@ function BookingContent({ booking, hasJustPaid }: { booking: Booking; hasJustPai
   }
 
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <div className="mx-auto flex max-w-2xl flex-col gap-8">
         <header className="flex flex-col gap-3">
           {view === "confirming" && (
@@ -152,7 +152,7 @@ function BookingContent({ booking, hasJustPaid }: { booking: Booking; hasJustPai
 
 function BookingPageSkeleton() {
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <div
         role="status"
         aria-label="Loading your booking"
@@ -183,7 +183,7 @@ function BookingLoader({ id }: { id: string }) {
   if (booking.isError) {
     const isMissing = booking.error instanceof ApiError && booking.error.status === 404;
     return (
-      <Container className="pt-16">
+      <Container className="pt-6">
         {isMissing ? (
           <StateMessage
             icon={ReceiptXIcon}

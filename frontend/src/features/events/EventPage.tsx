@@ -210,7 +210,7 @@ function EventContent({ event }: { event: EventDetail }) {
   const showMobileBar = (pickedSeats.length > 0 || hasLostSeats) && !activeHold && !hasToWait;
 
   return (
-    <Container className={cn("flex flex-col gap-10 pt-16", showMobileBar && "pb-36 lg:pb-0")}>
+    <Container className={cn("flex flex-col gap-10 pt-6", showMobileBar && "pb-36 lg:pb-0")}>
       <EventDetails event={event} sale={sale} />
 
       <div className="grid items-start gap-6 lg:grid-cols-12">
@@ -293,7 +293,7 @@ function EventContent({ event }: { event: EventDetail }) {
 
 function EventPageSkeleton() {
   return (
-    <Container className="flex flex-col gap-10 pt-16">
+    <Container className="flex flex-col gap-10 pt-6">
       <div role="status" aria-label="Loading the event" className="flex flex-col gap-4">
         <Skeleton className="h-6 w-24 rounded-full" />
         <Skeleton className="h-10 w-2/3" />
@@ -319,7 +319,7 @@ export function EventPage() {
   if (event.isError) {
     const isMissing = event.error instanceof ApiError && event.error.status === 404;
     return (
-      <Container className="pt-16">
+      <Container className="pt-6">
         {isMissing ? (
           <StateMessage
             icon={CalendarXIcon}

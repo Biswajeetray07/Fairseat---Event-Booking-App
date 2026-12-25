@@ -8,7 +8,7 @@ export function NotFoundPage() {
   usePageTitle("Page not found");
 
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <StateMessage
         icon={CompassIcon}
         title="This page does not exist"

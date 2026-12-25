@@ -55,7 +55,7 @@ FairSeat is a web app for buying numbered seats at high-demand live events: conc
 
 - A "Start the rush" button: about 1,000 simulated buyers and some bots compete for 100 seats while visitors watch the seat map and live counters (bookings, rejections, response time, double bookings).
 - It needs no account, uses its own demo event and fake payments, and has a cooldown so visitors cannot overload the server.
-- `DEMO_BUYERS` sets how many buyers are simulated: 300 by default, up to 2,000 on a laptop, and 150 on the free server. The big measured tests stay in the load tests.
+- `DEMO_BUYERS` sets how many buyers are simulated: 300 by default, up to 2,000, and 1,000 on the live site. The big measured tests stay in the load tests.
 
 ## 3. Not building
 

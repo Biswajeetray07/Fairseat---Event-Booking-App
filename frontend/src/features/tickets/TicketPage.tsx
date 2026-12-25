@@ -116,7 +116,7 @@ export function TicketPage() {
   usePageTitle("Your ticket");
 
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <div className="mx-auto flex max-w-xl flex-col gap-6">
         <TextLink to="/tickets" className="body-5 flex items-center gap-1 self-start">
           <ArrowLeftIcon size={16} aria-hidden="true" />

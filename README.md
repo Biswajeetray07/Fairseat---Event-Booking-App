@@ -39,6 +39,8 @@ I started with the simplest version, load tested it until something broke, and t
 | [1,000 people open the same seat map](backend/README.md#1000-people-opening-the-same-seat-map) | 95% saw it within 1.4 s instead of 12.1 s, with 3 reads of the seats instead of 1,000 |
 | [50 visitors browse without a pause](backend/README.md#many-people-browsing-at-once) | From 544 to 1,383 requests per second with Redis. Killing Redis failed no request. |
 
+**On the live site,** the [rush demo](https://fairseat-f0zo.onrender.com/demo) with 1,000 buyers and 20 bots sold out 100 seats in 34 seconds on one free server. 95% of the holds were answered within 988 ms, and no seat was sold twice. This was a single run, and the crowd is simulated inside the server, so it is a demonstration and not a load test.
+
 The [backend README](backend/README.md#load-tests) says how each test works, what broke on the way, and what it does not show. More than 500 automated tests run against a real PostgreSQL and Redis on every push.
 
 ## How it is built

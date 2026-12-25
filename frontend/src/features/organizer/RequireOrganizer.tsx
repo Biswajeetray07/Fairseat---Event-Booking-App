@@ -11,7 +11,7 @@ export function RequireOrganizer() {
   if (user?.role === "ORGANIZER") return <Outlet />;
 
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <StateMessage
         icon={LockIcon}
         title="This area is for organizers"

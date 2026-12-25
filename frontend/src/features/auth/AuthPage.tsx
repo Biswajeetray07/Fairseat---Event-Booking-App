@@ -13,7 +13,7 @@ interface AuthPageProps {
 /** The shared layout of the sign in, sign up and password pages: one narrow column. */
 export function AuthPage({ title, description, children, footer }: AuthPageProps) {
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <div className="mx-auto flex max-w-md flex-col gap-8">
         <header className="flex flex-col gap-3">
           <h1 className="heading-4">{title}</h1>
@@ -29,7 +29,7 @@ export function AuthPage({ title, description, children, footer }: AuthPageProps
 /** Shown while we find out whether the visitor is already signed in. */
 export function AuthPageSkeleton() {
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <div role="status" aria-label="Loading" className="mx-auto flex max-w-md flex-col gap-8">
         <div className="flex flex-col gap-3">
           <Skeleton className="h-9 w-48" />

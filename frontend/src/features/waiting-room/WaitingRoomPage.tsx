@@ -222,7 +222,7 @@ export function WaitingRoomPage() {
   const { id = "" } = useParams();
 
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <div className="mx-auto flex max-w-2xl flex-col gap-8">
         <WaitingRoomLoader key={id} id={id} />
       </div>

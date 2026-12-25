@@ -13,7 +13,7 @@ interface OrganizerPageFrameProps {
 /** The narrow column that the organizer's form and event pages share. */
 export function OrganizerPageFrame({ backTo, backLabel, children }: OrganizerPageFrameProps) {
   return (
-    <Container className="pt-16">
+    <Container className="pt-6">
       <div className="mx-auto flex max-w-3xl flex-col gap-8">
         <TextLink to={backTo} className="body-5 flex items-center gap-1 self-start">
           <ArrowLeftIcon size={16} aria-hidden="true" />
