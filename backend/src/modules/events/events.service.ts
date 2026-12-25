@@ -9,6 +9,7 @@ import {
 import { logger } from "../../lib/logger.js";
 import { QueryTooSlowError } from "../../lib/query-time-limit.js";
 import { objectStorage } from "../../service/storage/storage.service.js";
+import { eventsCache } from "./events.cache.js";
 import { createCursor } from "./events.cursor.js";
 import {
   toEventDetailDTO,
@@ -59,8 +60,19 @@ function searchTooSlowError(): UnprocessableError {
 
 export class EventsService {
   // ─── For everyone ──────────────────────────────────────────────────────────
+  // These return JSON, because the answer usually comes straight from the cache.
 
-  async listUpcoming(query: ListEventsQuery): Promise<EventPageDTO> {
+  /** An EventPageDTO as JSON. */
+  async listUpcoming(query: ListEventsQuery): Promise<string> {
+    return eventsCache.list(query, () => this.findUpcoming(query));
+  }
+
+  /** An EventDetailDTO as JSON. Answers 404 for a draft, so nobody can tell that it exists. */
+  async getPublished(id: string): Promise<string> {
+    return eventsCache.event(id, () => this.findPublished(id));
+  }
+
+  private async findUpcoming(query: ListEventsQuery): Promise<EventPageDTO> {
     const rows = await eventsRepository.findUpcoming(query).catch((error: unknown) => {
       if (error instanceof QueryTooSlowError) throw searchTooSlowError();
       throw error;
@@ -74,8 +86,7 @@ export class EventsService {
     };
   }
 
-  /** Answers 404 for a draft, so nobody can tell that it exists. */
-  async getPublished(id: string): Promise<EventDetailDTO> {
+  private async findPublished(id: string): Promise<EventDetailDTO> {
     const event = await eventsRepository.findPublishedById(id);
     if (!event) throw new NotFoundError("Event not found");
     return toEventDetailDTO(event);
@@ -164,6 +175,8 @@ export class EventsService {
     await this.checkImage(posterPath, type);
 
     await eventsRepository.setPoster(id, posterPath);
+    // Before the old file goes, so nobody is sent to a poster that no longer exists
+    await eventsCache.clear(id);
     await this.deleteUnusedFile(uploadKey);
     await this.deleteUnusedFile(event.posterPath);
     return this.getOwn(id, organizerId);
@@ -172,6 +185,7 @@ export class EventsService {
   async removePoster(id: string, organizerId: string): Promise<EventDetailDTO> {
     const event = await this.findOwned(id, organizerId);
     await eventsRepository.setPoster(id, null);
+    await eventsCache.clear(id);
     await this.deleteUnusedFile(event.posterPath);
     return this.getOwn(id, organizerId);
   }
@@ -214,6 +228,7 @@ export class EventsService {
         throw fieldError("startsAt", "The event must start in the future");
       }
       await eventsRepository.publish(id, organizerId);
+      await eventsCache.clear(id);
     }
     return this.getOwn(id, organizerId);
   }

@@ -6,6 +6,7 @@ import { logger } from "./lib/logger.js";
 import { prisma } from "./lib/prisma.js";
 import { startRetentionCleanup } from "./lib/retention-cleanup.js";
 import { startPaymentJobs } from "./modules/payments/payments.jobs.js";
+import { cache } from "./service/cache/cache.service.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -29,6 +30,7 @@ function shutdown(signal: NodeJS.Signals): void {
   closeEventStreams();
   setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
   server.close(() => {
+    cache.close();
     void prisma.$disconnect().finally(() => process.exit(0));
   });
 }

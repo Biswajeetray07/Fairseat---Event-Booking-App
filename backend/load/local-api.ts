@@ -1,11 +1,13 @@
 import { execSync, spawn } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
+import { cache } from "../src/service/cache/cache.service.js";
 
 // Starts the API on this computer for a load test, with a temporary Postgres in Docker.
 // The settings come from local.env.
 
 const START_DATABASE = "docker compose --profile load up -d --wait load-db";
-const REMOVE_DATABASE = "docker compose --profile load rm --stop --force --volumes load-db";
+const REMOVE_CONTAINERS =
+  "docker compose --profile load rm --stop --force --volumes load-db load-redis";
 
 function run(command: string): void {
   execSync(command, { stdio: "inherit" });
@@ -18,6 +20,21 @@ export function runAlongside(command: string): Promise<number | null> {
     child.on("error", reject);
     child.on("exit", resolve);
   });
+}
+
+/** The API connects by itself, because it keeps trying. */
+export async function startRedis(): Promise<void> {
+  run("docker compose --profile load up -d load-redis");
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (cache.isReady()) return;
+    await sleep(200);
+  }
+  throw new Error("The API could not connect to Redis");
+}
+
+/** As sudden as a crash. The API keeps answering in the meantime. */
+export async function killRedis(): Promise<void> {
+  await runAlongside("docker compose --profile load kill load-redis");
 }
 
 /** Creates the buyers and the seat. This also deletes everything from the round before. */
@@ -60,7 +77,7 @@ export async function withLocalApi(test: () => Promise<boolean>): Promise<never>
   } catch (error) {
     console.error(error);
   } finally {
-    run(REMOVE_DATABASE);
+    run(REMOVE_CONTAINERS);
   }
   // The API would otherwise keep this process alive
   process.exit(passed ? 0 : 1);

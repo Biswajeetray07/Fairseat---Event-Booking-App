@@ -4,6 +4,7 @@ import { hashPassword } from "../src/lib/password.js";
 import { prisma } from "../src/lib/prisma.js";
 import { eventsService } from "../src/modules/events/events.service.js";
 import type { CreateEventInput } from "../src/modules/events/events.validator.js";
+import { cache } from "../src/service/cache/cache.service.js";
 
 // Fills the development database with demo accounts and events. Running it again replaces
 // the demo organizer's events and leaves everyone else's data alone.
@@ -112,5 +113,7 @@ async function seed(): Promise<void> {
 try {
   await seed();
 } finally {
+  // An open connection would keep this script running
+  cache.close();
   await prisma.$disconnect();
 }

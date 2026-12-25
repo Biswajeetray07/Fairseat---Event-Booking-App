@@ -19,6 +19,8 @@ export const testEnv = {
   NODE_ENV: "test",
   LOG_LEVEL: "silent",
   DATABASE_URL: testDatabaseUrl(),
+  // Database 1 of the local Redis. Development uses database 0.
+  REDIS_URL: "redis://localhost:6379/1",
   JWT_ACCESS_SECRET: "test-only-access-secret-0123456789abcdef",
   JWT_REFRESH_SECRET: "test-only-refresh-secret-0123456789abcdef",
   JWT_ACCESS_EXPIRES_IN: "15m",

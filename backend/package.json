@@ -30,7 +30,7 @@
     "load:local": "tsx --env-file=load/local.env load/run-local.ts",
     "load:compare": "tsx --env-file=load/local.env load/compare-locking.ts",
     "load:search": "tsx --env-file=load/local.env load/measure-search.ts",
-    "load:browse": "tsx --env-file=load/local.env load/measure-browsing.ts"
+    "load:browse": "tsx --env-file=load/local.env --env-file=load/redis.env load/measure-browsing.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1197.0",
@@ -41,6 +41,7 @@
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",
     "express": "^5.1.0",
+    "ioredis": "^6.2.0",
     "jsonwebtoken": "^9.0.2",
     "nodemailer": "^11.1.0",
     "pino": "^9.9.0",

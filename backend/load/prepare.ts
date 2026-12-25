@@ -3,6 +3,7 @@ import { env } from "../src/config/env.js";
 import { signAccessToken } from "../src/lib/jwt.js";
 import { prisma } from "../src/lib/prisma.js";
 import { eventsService } from "../src/modules/events/events.service.js";
+import { cache } from "../src/service/cache/cache.service.js";
 
 // Gets the database ready for one-seat.js: an event with a single seat, and many buyers who
 // are already signed in. Running it again starts over.
@@ -86,5 +87,7 @@ async function prepare(): Promise<void> {
 try {
   await prepare();
 } finally {
+  // An open connection would keep this script running
+  cache.close();
   await prisma.$disconnect();
 }

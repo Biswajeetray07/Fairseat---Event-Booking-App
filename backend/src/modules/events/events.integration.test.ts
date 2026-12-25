@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import app from "../../app.js";
 import type { Role } from "../../generated/prisma/client.js";
 import { signAccessToken } from "../../lib/jwt.js";
 import { prisma } from "../../lib/prisma.js";
+import { cache } from "../../service/cache/cache.service.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
 
 // The real app and a real PostgreSQL database. Nothing is mocked.
@@ -271,6 +272,38 @@ describe("browsing events", { timeout: 60_000 }, () => {
 
   it("refuses a page size that is too large", async () => {
     expect((await request(app).get("/api/events").query({ limit: 1000 })).status).toBe(400);
+  });
+});
+
+describe("saved answers", { timeout: 60_000 }, () => {
+  beforeAll(() => vi.waitFor(() => expect(cache.isReady()).toBe(true), { timeout: 5000 }));
+
+  it("shows a newly published event in a list that was already saved", async () => {
+    const word = `new${randomUUID().slice(0, 8)}`;
+    const search = async (q: string) => {
+      const res = await request(app).get("/api/events").query({ q });
+      return res.body.data.events.map((event: { title: string }) => event.title);
+    };
+    await publish(await createDraft({ title: `${word} one`, startsAt: daysFromNow(3) }));
+    expect(await search(word)).toEqual([`${word} one`]);
+
+    // Straight into the database, so the app does not know about it and shows the saved list
+    await prisma.event.updateMany({
+      where: { title: `${word} one` },
+      data: { title: `${word} renamed` },
+    });
+    expect(await search(` ${word.toUpperCase()} `)).toEqual([`${word} one`]);
+
+    await publish(await createDraft({ title: `${word} two`, startsAt: daysFromNow(4) }));
+    expect(await search(word)).toEqual([`${word} renamed`, `${word} two`]);
+  });
+
+  it("does not remember that an event was still a draft", async () => {
+    const id = await createDraft();
+    expect((await request(app).get(`/api/events/${id}`)).status).toBe(404);
+    await publish(id);
+
+    expect((await request(app).get(`/api/events/${id}`)).status).toBe(200);
   });
 });
 

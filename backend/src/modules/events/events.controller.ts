@@ -1,9 +1,8 @@
 import type { Request, Response } from "express";
-import { sendSuccess } from "../../lib/response.js";
+import { sendSuccess, sendSuccessJson } from "../../lib/response.js";
 import { currentUser } from "../../middleware/authenticate.js";
 import type {
   EventDetailDTO,
-  EventPageDTO,
   EventStatsDTO,
   EventSummaryDTO,
   PosterUploadDTO,
@@ -18,12 +17,12 @@ export class EventsController {
   /** GET /api/events */
   listUpcoming = async (_req: Request, res: Response): Promise<void> => {
     const query = res.locals.validatedQuery as ListEventsQuery;
-    sendSuccess<EventPageDTO>(res, await eventsService.listUpcoming(query));
+    sendSuccessJson(res, await eventsService.listUpcoming(query));
   };
 
   /** GET /api/events/:id */
   getPublished = async (req: EventRequest, res: Response): Promise<void> => {
-    sendSuccess<EventDetailDTO>(res, await eventsService.getPublished(req.params.id));
+    sendSuccessJson(res, await eventsService.getPublished(req.params.id));
   };
 
   /** GET /api/organizer/events */

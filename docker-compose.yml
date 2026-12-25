@@ -22,6 +22,22 @@ services:
     volumes:
       - storage-data:/data
 
+  # Keeps copies of popular pages. It saves nothing to disk, and drops the pages that nobody
+  # has used for the longest time once it is full.
+  redis:
+    image: redis:8-alpine
+    command: ['redis-server', '--save', '', '--maxmemory', '100mb', '--maxmemory-policy', 'allkeys-lru']
+    ports:
+      - '127.0.0.1:6379:6379'
+
+  # The same, for "npm run load:browse", which starts it and removes it again
+  load-redis:
+    image: redis:8-alpine
+    profiles: [load]
+    command: ['redis-server', '--save', '', '--maxmemory', '100mb', '--maxmemory-policy', 'allkeys-lru']
+    ports:
+      - '127.0.0.1:6380:6379'
+
   # An empty database for the load tests, which start it and remove it again
   load-db:
     image: postgres:17-alpine

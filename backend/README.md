@@ -4,12 +4,12 @@ An Express API written in TypeScript, with PostgreSQL through Prisma.
 
 ## Set up
 
-You need Node.js 24 or later, a [Neon](https://neon.tech) database, and Docker for the test inbox and file storage.
+You need Node.js 24 or later, a [Neon](https://neon.tech) database, and Docker for the test inbox, file storage and Redis.
 
 ```sh
 npm install
 cp .env.example .env     # then set DATABASE_URL and the five "change-me" secrets
-npm run services:up      # test inbox and file storage, in Docker
+npm run services:up      # test inbox, file storage and Redis, in Docker
 npm run storage:setup    # once: creates the bucket for posters
 npm run db:migrate
 npm run db:seed          # optional: demo accounts and events
@@ -32,11 +32,11 @@ To run the API and the web app at one address, as they will run online, build th
 | `npm run dev` | Starts the API and reloads on changes |
 | `npm run pay` | Starts the fake payment provider. Needed to pay while `PAYMENT_PROVIDER` is `fake-pay`. |
 | `npm run stripe:listen` | Passes Stripe's messages on to this computer. Needed to pay while `PAYMENT_PROVIDER` is `stripe`. |
-| `npm run services:up` / `npm run services:down` | Starts or stops the test inbox and file storage |
+| `npm run services:up` / `npm run services:down` | Starts or stops the test inbox, file storage and Redis |
 | `npm run storage:setup` | Creates the bucket for posters, and lets browsers upload to it and everyone read from it. Needed once. |
 | `npm run db:migrate` | Creates and applies a migration after `schema.prisma` changes |
 | `npm run db:seed` | Creates demo accounts and three events, and prints the sign-in details. Running it again replaces those events. |
-| `npm run check` | Runs lint, type checks and tests. Needs the database. |
+| `npm run check` | Runs lint, type checks and tests. Needs the database and Redis. |
 | `npm run format` | Formats the code |
 | `npm run check:invariants` | Looks in the database for things that must never happen, such as a double booking |
 
@@ -54,7 +54,7 @@ src/
   lib/           Small helpers with no feature logic: JWT, passwords, logging
   middleware/    Runs before the routes: login check, validation, rate limits
   modules/       One folder per feature
-  service/       Outside services: email and payments
+  service/       Outside services: cache, email, file storage and payments
   templates/     Email content
   test/          Shared test setup
   generated/     Prisma client. Created by "npm install", never edited.
@@ -132,6 +132,16 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
   }
 }
 ```
+
+### Cache
+
+Event pages, lists and searches are kept in Redis as finished JSON for 30 seconds, so a popular page is not built again for every visitor. The seat map, bookings and an organizer's own pages are never cached.
+
+- **Changes show up at once.** Publishing an event or changing its poster gives the saved answers a new version, and the old ones are never read again. Deleting them would not be enough, because a slow request could still save what it read before the change.
+- **One request builds a missing page.** Others that need the same page wait for it, so an expired page does not send a crowd to the database. Each API process does this for itself.
+- **Redis is optional.** If it is down or takes longer than 250 ms, the answer comes from PostgreSQL. If it cannot be reached during a change, an old answer can stay for up to 30 seconds.
+
+`cache_requests_total` in `/metrics` counts answers that were found, missing, or not looked up because Redis was away.
 
 ### Posters
 
@@ -259,8 +269,10 @@ It creates the events in the same kind of temporary database and asks the API fo
 To see how many requests per second the API can answer while many people browse and search, which needs k6 as well:
 
 ```sh
-npm run load:browse           # 1,000,000 events. Use "-- 10000" for a quick try.
+npm run load:browse           # 100,000 events. Use "-- 1000000" for a million.
 ```
+
+It runs the same visitors without Redis and then with it, and finally kills Redis while people are browsing.
 
 ### 1,000 buyers, 1 seat
 
@@ -331,9 +343,11 @@ The trigram index takes 90 MB for these events, and has to be updated whenever a
 
 ### Many people browsing at once
 
-`npm run load:browse` with 1 million events, on the same laptop. k6, the API and PostgreSQL shared its processor. The API was one process with 10 database connections. Each level ran once, for 20 seconds, after a warm-up.
+`npm run load:browse` on the same laptop. k6, the API, PostgreSQL and Redis shared its processor. The API was one process with 10 database connections. Every row is a single run after a warm-up.
 
-Half of the requests open one of 20 popular events, 30% load the first page of the list and 20% search. This mix is a guess. The seat map is not part of it. These visitors never stop to read, so each one stands for many real people.
+Half of the requests open one of 20 popular events, 30% load the first page of the list and 20% search for one of 22 things. This mix is a guess, and so few different pages suit a cache well. Real visitors spread out more, so they would gain less. The seat map is not part of it. These visitors never stop to read, so each one stands for many real people.
+
+**Before the cache**, with 1 million events and 20 seconds per row:
 
 | Visitors at once | Requests per second | Failed | List, 95% within | Event page, 95% within | Search, 95% within | API processor use |
 |---|---|---|---|---|---|---|
@@ -342,7 +356,24 @@ Half of the requests open one of 20 popular events, 30% load the first page of t
 | 50 | 310 | 0 | 207 ms | 210 ms | 173 ms | 101% |
 | 200 | 308 | 0 | 781 ms | 775 ms | 457 ms | 99% |
 
-One API process answers about 310 requests per second. More visitors only wait longer. The API's own processor time runs out first (100% is one core), and not the database connections, as we had expected.
+More visitors only waited longer. The API's own processor time ran out first (100% is one core), and not the database connections, as we had expected. So the fix had to be less work per request.
+
+**With the cache**, with 100,000 events and 10 seconds per row:
+
+| Redis | Visitors at once | Requests per second | Failed | List, 95% within | Event page, 95% within | Search, 95% within | Answers from Redis | API processor use |
+|---|---|---|---|---|---|---|---|---|
+| Off | 1 | 84 | 0 | 11 ms | 10 ms | 29 ms | 0% | 37% |
+| Off | 50 | 544 | 0 | 125 ms | 142 ms | 163 ms | 0% | 103% |
+| Off | 200 | 997 | 0 | 314 ms | 339 ms | 303 ms | 0% | 104% |
+| On | 1 | 194 | 0 | 7 ms | 6 ms | 6 ms | 100% | 32% |
+| On | 50 | 1,383 | 0 | 51 ms | 50 ms | 51 ms | 100% | 100% |
+| On | 200 | 1,356 | 0 | 191 ms | 207 ms | 221 ms | 97% | 99% |
+| Killed halfway | 50 | 953 | 0 | 104 ms | 120 ms | 137 ms | 74% | 99% |
+
+- **Redis** answered 2.5 times as many requests with 50 visitors, and 1.4 times as many with 200.
+- **"Off" is not the same as before the cache.** Requests that need the same page at the same moment already share one answer without Redis. That is probably why "off" gets faster with more visitors, which the first table does not show. The two tables also used different numbers of events, so compare rows within a table.
+- **Killing Redis** in the middle of a run failed no requests. The rest were answered from PostgreSQL.
+- **The limit is still the API's processor.** Going further takes more API processes.
 
 ### Naive booking compared with row locks
 
