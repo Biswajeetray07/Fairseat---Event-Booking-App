@@ -105,7 +105,7 @@ function DemoContent() {
             {run.eventId && <DemoSeatMap key={run.eventId} eventId={run.eventId} />}
           </div>
           <div className="lg:col-span-5">
-            <DemoNumbers demo={demo} run={run} />
+            <DemoNumbers demo={demo} run={run} serverNow={serverNow} />
           </div>
         </div>
       ) : (
@@ -128,9 +128,9 @@ export function DemoPage() {
       <header className="flex max-w-3xl flex-col gap-4">
         <h1 className="heading-4 md:heading-3">Watch a sale sell out</h1>
         <p className="body-3 text-ink-secondary">
-          Hundreds of buyers want the same 100 seats at the same moment, and some bots try to skip
-          the line. Press the button and see who gets in, which seats go, and whether any seat is
-          sold twice.
+          A whole crowd wants the same 100 seats at the same moment, and some bots try to skip the
+          line. Press the button and see who gets in, which seats go, and whether any seat is sold
+          twice.
         </p>
       </header>
       <DemoContent />

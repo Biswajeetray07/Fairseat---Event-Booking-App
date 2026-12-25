@@ -60,6 +60,7 @@ describe("rate limits", { timeout: 30_000 }, () => {
   it.each([
     ["holding seats", "post", `/api/events/${EVENT_ID}/holds`, 30],
     ["paying", "post", `/api/bookings/${EVENT_ID}/payment`, 30],
+    ["claiming a ticket", "post", "/api/ticket-claims", 30],
     ["creating an event", "post", "/api/organizer/events", 60],
     ["uploading a poster", "post", `/api/organizer/events/${EVENT_ID}/poster/upload`, 30],
   ] as const)("limits %s for each person", async (_name, method, path, max) => {

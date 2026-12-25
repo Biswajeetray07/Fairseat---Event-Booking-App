@@ -41,6 +41,8 @@ model User {
   tickets            Ticket[]
   idempotencyKeys    IdempotencyKey[]
   waitingRoomEntries WaitingRoomEntry[]
+  ticketHistory      TicketHistoryEntry[]
+  claimedTransfers   TicketTransfer[]
 
   @@map("users")
 }
@@ -445,9 +447,59 @@ model Ticket {
   qrVersion     Int      @default(1)
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
 
-  bookingSeat BookingSeat @relation(fields: [bookingSeatId], references: [id], onDelete: Cascade)
-  owner       User        @relation(fields: [ownerId], references: [id])
+  bookingSeat BookingSeat          @relation(fields: [bookingSeatId], references: [id], onDelete: Cascade)
+  owner       User                 @relation(fields: [ownerId], references: [id])
+  history     TicketHistoryEntry[]
+  transfers   TicketTransfer[]
 
   @@index([ownerId])
   @@map("tickets")
+}
+
+enum TicketChange {
+  /// Created for the buyer after the payment
+  ISSUED
+  /// A friend claimed it with a link
+  CLAIMED
+}
+
+/// Everything that ever happened to a ticket, oldest first. A trigger in the ticket_sharing
+/// migration refuses every change to a row.
+model TicketHistoryEntry {
+  id        Int          @id @default(autoincrement())
+  ticketId  String
+  change    TicketChange
+  /// Who did it. For both kinds of change so far, that is also the new owner.
+  userId    String
+  /// The version of the QR code from then on
+  qrVersion Int
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([ticketId, id])
+  @@index([userId])
+  @@map("ticket_history")
+}
+
+/// A link that gives a ticket to whoever claims it first. A unique index in the ticket_sharing
+/// migration allows one link per ticket that is neither claimed nor cancelled.
+model TicketTransfer {
+  id          String    @id @default(uuid())
+  ticketId    String
+  /// The link itself is not stored, so nobody can claim a ticket with a copy of this table
+  tokenHash   String    @unique
+  expiresAt   DateTime  @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  cancelledAt DateTime? @db.Timestamptz(3)
+  claimedAt   DateTime? @db.Timestamptz(3)
+  claimedById String?
+
+  ticket    Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  claimedBy User?  @relation(fields: [claimedById], references: [id])
+
+  @@index([ticketId])
+  @@index([claimedById])
+  @@map("ticket_transfers")
 }

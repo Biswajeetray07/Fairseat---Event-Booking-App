@@ -13,6 +13,7 @@ import { DemoPage } from "../features/demo/DemoPage";
 import { EventPage } from "../features/events/EventPage";
 import { EventsPage } from "../features/events/EventsPage";
 import { HomePage } from "../features/home/HomePage";
+import { ClaimTicketPage } from "../features/tickets/ClaimTicketPage";
 import { TicketPage } from "../features/tickets/TicketPage";
 import { TicketsPage } from "../features/tickets/TicketsPage";
 import { CreateEventPage } from "../features/organizer/CreateEventPage";
@@ -36,6 +37,7 @@ export const router = createBrowserRouter([
       { path: "events", element: <EventsPage /> },
       { path: "events/:id", element: <EventPage /> },
       { path: "demo", element: <DemoPage /> },
+      { path: "claim", element: <ClaimTicketPage /> },
       { path: "privacy", element: <PrivacyPage /> },
       { path: "terms", element: <TermsPage /> },
       {

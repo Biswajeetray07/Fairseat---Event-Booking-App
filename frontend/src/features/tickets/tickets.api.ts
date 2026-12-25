@@ -1,5 +1,5 @@
 import { api } from "../../lib/api";
-import type { Ticket } from "./tickets.types";
+import type { ShareLink, SharedTicket, Ticket } from "./tickets.types";
 
 /** The signed-in user's tickets: soonest event first, and seat by seat within an event. */
 export function fetchTickets(signal: AbortSignal): Promise<Ticket[]> {
@@ -8,4 +8,22 @@ export function fetchTickets(signal: AbortSignal): Promise<Ticket[]> {
 
 export function fetchTicket(id: string, signal: AbortSignal): Promise<Ticket> {
   return api(`/api/tickets/${encodeURIComponent(id)}`, { auth: true, signal });
+}
+
+/** Creates a link that gives the ticket away. The one before stops working. */
+export function shareTicket(id: string): Promise<ShareLink> {
+  return api(`/api/tickets/${encodeURIComponent(id)}/share`, { method: "POST", auth: true });
+}
+
+export function stopSharing(id: string): Promise<null> {
+  return api(`/api/tickets/${encodeURIComponent(id)}/share`, { method: "DELETE", auth: true });
+}
+
+/** What a link is for. Works without signing in. */
+export function fetchSharedTicket(token: string, signal: AbortSignal): Promise<SharedTicket> {
+  return api("/api/ticket-claims/preview", { method: "POST", body: { token }, signal });
+}
+
+export function claimTicket(token: string): Promise<{ ticketId: string }> {
+  return api("/api/ticket-claims", { method: "POST", body: { token }, auth: true });
 }

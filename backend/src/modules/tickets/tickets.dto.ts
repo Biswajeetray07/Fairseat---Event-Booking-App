@@ -13,10 +13,13 @@ export interface TicketDTO {
   currency: string;
   /** The text to show as a QR code. */
   qrCode: string;
+  /** Set while someone could claim this ticket with a link. The link itself is not stored. */
+  share: { expiresAt: Date } | null;
 }
 
 export function toTicketDTO(ticket: TicketRecord): TicketDTO {
   const { price, seat, booking } = ticket.bookingSeat;
+  const [link] = ticket.transfers;
   return {
     id: ticket.id,
     event: booking.event,
@@ -27,5 +30,6 @@ export function toTicketDTO(ticket: TicketRecord): TicketDTO {
     price,
     currency: seat.tier.currency,
     qrCode: createQrCode(ticket),
+    share: link && link.expiresAt > new Date() ? { expiresAt: link.expiresAt } : null,
   };
 }

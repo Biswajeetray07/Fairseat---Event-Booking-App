@@ -4,6 +4,11 @@ import { prisma } from "../../lib/prisma.js";
 const TICKET = {
   id: true,
   qrVersion: true,
+  /** The link to share it, if there is one. It may have run out. */
+  transfers: {
+    where: { claimedAt: null, cancelledAt: null },
+    select: { expiresAt: true },
+  },
   bookingSeat: {
     select: {
       price: true,
@@ -34,8 +39,17 @@ export class TicketsRepository {
     ownerId: string,
   ): Promise<void> {
     const seats = await tx.bookingSeat.findMany({ where: { bookingId }, select: { id: true } });
-    await tx.ticket.createMany({
+    const tickets = await tx.ticket.createManyAndReturn({
       data: seats.map((seat) => ({ bookingSeatId: seat.id, ownerId })),
+      select: { id: true, qrVersion: true },
+    });
+    await tx.ticketHistoryEntry.createMany({
+      data: tickets.map(({ id, qrVersion }) => ({
+        ticketId: id,
+        change: "ISSUED" as const,
+        userId: ownerId,
+        qrVersion,
+      })),
     });
   }
 

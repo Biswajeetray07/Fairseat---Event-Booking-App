@@ -1,9 +1,23 @@
-import { formatNumber } from "../../lib/format";
+import { cn } from "../../lib/cn";
+import { formatCount, formatNumber } from "../../lib/format";
 import type { Demo, DemoRun } from "./demo.types";
 
-function Figure({ label, value, note }: { label: string; value: string; note: string }) {
+interface FigureProps {
+  label: string;
+  value: string;
+  note: string;
+  /** Takes up a whole row. */
+  isWide?: boolean;
+}
+
+function Figure({ label, value, note, isWide }: FigureProps) {
   return (
-    <div className="flex flex-col gap-1 rounded-2xl border border-line bg-surface p-4">
+    <div
+      className={cn(
+        "flex flex-col gap-1 rounded-2xl border border-line bg-surface p-4",
+        isWide && "col-span-2",
+      )}
+    >
       <dt className="caption-2 text-ink-secondary">{label}</dt>
       <dd className="heading-5 tabular-nums">{value}</dd>
       <dd className="caption-5 text-ink-tertiary tabular-nums">{note}</dd>
@@ -11,9 +25,34 @@ function Figure({ label, value, note }: { label: string; value: string; note: st
   );
 }
 
+/** How long the whole run takes, counting up while it is going on. */
+function describeRunTime(run: DemoRun, serverNow: number): { value: string; note: string } {
+  // The server that ran it went away and never said when it ended
+  if (!run.isRunning && !run.finishedAt) return { value: "Not known", note: "it was cut off" };
+
+  const endedAt = run.finishedAt ? Date.parse(run.finishedAt) : serverNow;
+  const seconds = Math.max(0, Math.round((endedAt - Date.parse(run.startedAt)) / 1000));
+  return {
+    value: formatCount(seconds, "second"),
+    note: run.isRunning
+      ? "since someone pressed the button"
+      : run.stats.phase === "SOLD_OUT"
+        ? "from pressing the button until every seat was sold and checked"
+        : "until it was stopped",
+  };
+}
+
+interface DemoNumbersProps {
+  demo: Demo;
+  run: DemoRun;
+  /** The time on the server's clock, in milliseconds. */
+  serverNow: number;
+}
+
 /** What the server has counted in this run so far. */
-export function DemoNumbers({ demo, run }: { demo: Demo; run: DemoRun }) {
+export function DemoNumbers({ demo, run, serverNow }: DemoNumbersProps) {
   const { stats } = run;
+  const runTime = describeRunTime(run, serverNow);
   const isChecked = stats.doubleBookings !== null;
 
   return (
@@ -56,6 +95,7 @@ export function DemoNumbers({ demo, run }: { demo: Demo; run: DemoRun }) {
           value={stats.holdP95Ms === null ? "Not yet" : `${formatNumber(stats.holdP95Ms)} ms`}
           note="or less, for 95% of the holds"
         />
+        <Figure label="Time for the whole sale" {...runTime} isWide />
       </dl>
       <div className="flex flex-col gap-2 rounded-2xl bg-surface-inverted p-6">
         <h3 className="caption-1 text-ink-inverted-secondary">Seats sold twice</h3>

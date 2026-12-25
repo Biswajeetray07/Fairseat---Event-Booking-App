@@ -12,4 +12,22 @@ export interface Ticket {
   currency: string;
   /** The text to show as a QR code. The server signs it, so it cannot be made up. */
   qrCode: string;
+  /** Set while a friend can claim this ticket with a link. */
+  share: { expiresAt: string } | null;
+}
+
+export interface ShareLink {
+  /** Only the answer to creating it has the link. The server does not store it. */
+  url: string;
+  expiresAt: string;
+}
+
+/** What someone with a link sees before they claim the ticket. */
+export interface SharedTicket {
+  event: Ticket["event"];
+  section: string;
+  rowLabel: string;
+  number: number;
+  tier: string;
+  expiresAt: string;
 }

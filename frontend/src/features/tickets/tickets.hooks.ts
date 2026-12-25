@@ -1,7 +1,19 @@
-import { useQuery } from "@tanstack/react-query";
-import { fetchTicket, fetchTickets } from "./tickets.api";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "../../lib/api";
+import { RETRY_SAFELY } from "../../lib/retry";
+import {
+  claimTicket,
+  fetchSharedTicket,
+  fetchTicket,
+  fetchTickets,
+  shareTicket,
+  stopSharing,
+} from "./tickets.api";
 
 // Every key starts with "tickets", so signing out can remove them all at once.
+
+/** How often a shared ticket is loaded again, to notice that a friend has claimed it. */
+const SHARED_REFRESH_MS = 10_000;
 
 export function useTickets() {
   return useQuery({
@@ -16,5 +28,45 @@ export function useTicket(id: string) {
   return useQuery({
     queryKey: ["tickets", id],
     queryFn: ({ signal }) => fetchTicket(id, signal),
+    // Its QR code stops working once someone has claimed it. The answer is a 404 from then on.
+    refetchInterval: ({ state: { data, error } }) => {
+      const isGone = error instanceof ApiError && error.status === 404;
+      return data?.share && !isGone ? SHARED_REFRESH_MS : false;
+    },
+  });
+}
+
+export function useShareTicket(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...RETRY_SAFELY,
+    mutationFn: () => shareTicket(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tickets"] }),
+  });
+}
+
+export function useStopSharing(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...RETRY_SAFELY,
+    mutationFn: () => stopSharing(id),
+    // Also after an error, because a friend may have claimed it in the meantime
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["tickets"] }),
+  });
+}
+
+export function useSharedTicket(token: string) {
+  return useQuery({
+    queryKey: ["shared-ticket", token],
+    queryFn: ({ signal }) => fetchSharedTicket(token, signal),
+  });
+}
+
+export function useClaimTicket() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...RETRY_SAFELY,
+    mutationFn: claimTicket,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tickets"] }),
   });
 }

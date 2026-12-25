@@ -78,6 +78,20 @@ const invariants: Invariant[] = [
       WHERE p.status = 'SUCCEEDED' AND (b.status = 'CONFIRMED') = (r.id IS NOT NULL)
     `,
   },
+  {
+    rule: "Every ticket's history ends with its owner and its valid QR code",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT t.id AS "ticketId", t."ownerId", t."qrVersion",
+             h."userId" AS "ownerInHistory", h."qrVersion" AS "versionInHistory"
+      FROM tickets t
+      LEFT JOIN LATERAL (
+        SELECT "userId", "qrVersion" FROM ticket_history
+        WHERE "ticketId" = t.id ORDER BY id DESC LIMIT 1
+      ) h ON true
+      WHERE h."userId" IS DISTINCT FROM t."ownerId"
+         OR h."qrVersion" IS DISTINCT FROM t."qrVersion"
+    `,
+  },
 ];
 
 try {

@@ -39,6 +39,11 @@ const QUESTIONS = [
       "Under My tickets, as soon as your payment is confirmed. Each ticket shows its seat and a QR code.",
   },
   {
+    question: "Can I give a ticket to a friend?",
+    answer:
+      "Yes. Open the ticket and create a link for it. Your friend claims the ticket with their own account and gets a new QR code, and yours stops working. The link works once, for up to 48 hours.",
+  },
+  {
     question: "Is real money involved?",
     answer:
       "No. FairSeat is a demo project and the events are made up. Payments run in test mode, so only test cards work. Please never enter a real card.",

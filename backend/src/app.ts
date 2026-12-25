@@ -16,6 +16,10 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import { metricsRouter } from "./modules/metrics/metrics.routes.js";
 import { paymentsRouter, webhooksRouter } from "./modules/payments/payments.routes.js";
 import { seatsRouter } from "./modules/seats/seats.routes.js";
+import {
+  ticketClaimsRouter,
+  ticketSharingRouter,
+} from "./modules/ticket-sharing/ticket-sharing.routes.js";
 import { ticketsRouter } from "./modules/tickets/tickets.routes.js";
 import { userRouter } from "./modules/user/user.routes.js";
 import { waitingRoomRouter } from "./modules/waiting-room/waiting-room.routes.js";
@@ -44,7 +48,8 @@ app.use("/api/users", userRouter);
 app.use("/api/events", eventsRouter, seatsRouter, holdsRouter, waitingRoomRouter);
 app.use("/api/organizer/events", organizerEventsRouter);
 app.use("/api/bookings", bookingsRouter, paymentsRouter);
-app.use("/api/tickets", ticketsRouter);
+app.use("/api/tickets", ticketsRouter, ticketSharingRouter);
+app.use("/api/ticket-claims", ticketClaimsRouter);
 if (env.DEMO_ENABLED) app.use("/api/demo", demoRouter);
 
 // ─── The web app, if it runs at the same address ───

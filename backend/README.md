@@ -252,6 +252,10 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
 | `GET /api/tickets` | Signed in | Your tickets, soonest event first |
 | `GET /api/tickets/:id` | Owner | One ticket |
+| `POST /api/tickets/:id/share` | Owner | Creates a link that gives the ticket to a friend. Turns off the one before. |
+| `DELETE /api/tickets/:id/share` | Owner | Turns the link off |
+| `POST /api/ticket-claims/preview` | Anyone with the link | The event and the seat: `{ "token": "..." }` |
+| `POST /api/ticket-claims` | Signed in | Claims the ticket: `{ "token": "..." }` |
 | `POST /api/webhooks/fake-pay` or `/stripe` | Payment provider | Reports a payment. Must be signed. |
 
 | Error code | Status | Meaning |
@@ -268,6 +272,11 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `REQUEST_IN_PROGRESS` | 409 | The same request is still running. Try again after `Retry-After`. |
 | `IDEMPOTENCY_KEY_REUSED` | 422 | The key was already used for a different request |
 | `PAYMENT_UNAVAILABLE` | 503 | The payment provider is not answering. Safe to try again. |
+| `LINK_USED` | 409 | Someone has already claimed the ticket |
+| `LINK_TURNED_OFF` | 409 | The owner turned the link off or created a new one |
+| `LINK_EXPIRED` | 409 | The 48 hours are over, or the event has started |
+| `OWN_TICKET` | 409 | The owner tried to claim their own ticket |
+| `EVENT_STARTED` | 403 | A ticket cannot be shared any more once the event has started |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
 
 ## Rush demo endpoints
@@ -281,6 +290,7 @@ The page `/demo` in the web app shows a sale selling out in about a minute, with
 
 - **What is real:** the waiting room, its leader, the seat locks, the bookings, the tickets and the live seat map. It is the same code that real buyers use.
 - **What is simulated:** the buyers (`DEMO_BUYERS`) and 20 bots run inside the API server, so nothing goes over the network. Payments skip the payment provider. They do only a few things at a time, which leaves database connections for real visitors. This is a demonstration and not a load test.
+- **How long it takes depends on the database connections, not on the size of the crowd.** With the API on a laptop and the database on Neon, a run took 113 seconds with 1,000 buyers and 111 with 500. With `DATABASE_POOL_SIZE=20` in place of 10, 1,000 buyers took 65 seconds. These are single runs. A run is stopped after 2 minutes.
 - **One run at a time,** on all servers together. Starting is a single SQL statement on a single row, so many clicks at once start only one.
 - The event is hidden from the lists and only simulated people can join it, because the next run deletes it.
 
@@ -317,6 +327,8 @@ Signing in, signing up, and everything that sends or checks an emailed code are 
 | Watching the numbers of the rush demo | 1,200 a minute | address |
 | Holding seats | 30 a minute | person |
 | Starting a payment | 30 a minute | person |
+| Sharing or claiming a ticket | 30 a minute | person |
+| Looking at a shared ticket | 120 a minute | address |
 | Creating or changing an event, or its waiting room | 60 an hour | person |
 | Uploading a poster | 30 an hour | person |
 
@@ -329,6 +341,18 @@ Many people can share one address, for example on a campus. That is why buying i
 ### Ticket QR codes
 
 A ticket's `qrCode` is the text to put in the QR code: `ticketId.version.signature`. It is signed with `TICKET_SECRET`, so nobody can make one up. If `TICKET_SECRET` changes, every QR code that was already saved or printed stops being valid.
+
+### Sharing a ticket
+
+The owner creates a link and sends it to a friend. The friend signs in and claims the ticket.
+
+- **One owner and one QR code at any time.** Claiming locks the ticket. One transaction then changes the owner, raises the QR version and marks the link as used, so the old code stops being valid at the moment the new one starts. If several people claim at once, the first one gets it.
+- **Claiming twice is safe.** If the answer gets lost, the same friend can ask again and nothing changes a second time.
+- **The link is a secret.** It is random, works once and runs out after 48 hours, or when the event starts. We store only a hash of it, so it cannot be shown again. The secret comes after a `#`, a part of the address that browsers do not send, and the web app passes it on in the request body. It therefore stays out of the logs.
+- **Sharing does not get around the ticket limit.** A shared ticket still counts for the person who bought it. The friend can have more than the limit, because we only count what people buy.
+- **Every change is written to `ticket_history`,** in the same transaction. A trigger refuses to change a row there. `npm run check:invariants` compares the last entry of each ticket with its owner and QR version.
+
+**Known limit:** we cannot see if someone asks for money before they send a link.
 
 ### How a double booking is prevented
 

@@ -15,7 +15,9 @@ import { StateMessage } from "../../components/ui/StateMessage";
 import { TextLink } from "../../components/ui/TextLink";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
+import { errorMessage } from "../../lib/api-errors";
 import { formatDateTime, formatMoney } from "../../lib/format";
+import { ShareTicket } from "./ShareTicket";
 import { useTicket } from "./tickets.hooks";
 import type { Ticket } from "./tickets.types";
 
@@ -83,6 +85,7 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
 export function TicketPage() {
   const { id = "" } = useParams();
   const ticket = useTicket(id);
+  const isGone = ticket.error instanceof ApiError && ticket.error.status === 404;
   usePageTitle("Your ticket");
 
   return (
@@ -97,13 +100,17 @@ export function TicketPage() {
           <div role="status" aria-label="Loading your ticket">
             <Skeleton className="h-144 rounded-3xl" />
           </div>
-        ) : ticket.isSuccess ? (
-          <TicketCard ticket={ticket.data} />
-        ) : ticket.error instanceof ApiError && ticket.error.status === 404 ? (
+        ) : ticket.data && !isGone ? (
+          // Stays on the page without a connection, because people need it at the entrance
+          <>
+            <TicketCard ticket={ticket.data} />
+            <ShareTicket ticket={ticket.data} />
+          </>
+        ) : isGone ? (
           <StateMessage
             icon={TicketIcon}
-            title="This ticket does not exist"
-            description="The link may be wrong, or the ticket may belong to another account."
+            title="This ticket is not in your account"
+            description="If you shared it, your friend has claimed it. Otherwise the link may be wrong, or the ticket may belong to another account."
             action={<ButtonLink to="/tickets">See your tickets</ButtonLink>}
           />
         ) : (
@@ -111,7 +118,7 @@ export function TicketPage() {
             role="alert"
             icon={WarningCircleIcon}
             title="Your ticket could not be loaded"
-            description={ticket.error.message}
+            description={errorMessage(ticket.error)}
             action={
               <Button variant="secondary" onClick={() => void ticket.refetch()}>
                 Try again

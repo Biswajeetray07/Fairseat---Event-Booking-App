@@ -41,6 +41,7 @@ function TicketRow({ ticket }: { ticket: Ticket }) {
         </h3>
         <span className="caption-2 text-ink-secondary">
           {ticket.section} · {ticket.tier}
+          {ticket.share && " · Waiting for a friend"}
         </span>
       </div>
       <span className="caption-1 flex items-center gap-2 rounded-sm bg-surface px-3 py-2 text-ink">
@@ -135,7 +136,7 @@ export function TicketsPage() {
       <div className="flex max-w-2xl flex-col gap-4">
         <h1 className="heading-4 md:heading-3">My tickets</h1>
         <p className="body-3 text-ink-secondary">
-          One ticket for every seat you have paid for, with the soonest event first.
+          The tickets you bought and the ones friends gave you, with the soonest event first.
         </p>
       </div>
       <TicketList />
