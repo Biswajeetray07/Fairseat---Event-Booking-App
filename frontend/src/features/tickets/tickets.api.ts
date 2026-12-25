@@ -1,5 +1,5 @@
 import { api } from "../../lib/api";
-import type { ShareLink, SharedTicket, Ticket } from "./tickets.types";
+import type { ShareLink, SharedTicket, Ticket, TicketReturn } from "./tickets.types";
 
 /** The signed-in user's tickets: soonest event first, and seat by seat within an event. */
 export function fetchTickets(signal: AbortSignal): Promise<Ticket[]> {
@@ -17,6 +17,19 @@ export function shareTicket(id: string): Promise<ShareLink> {
 
 export function stopSharing(id: string): Promise<null> {
   return api(`/api/tickets/${encodeURIComponent(id)}/share`, { method: "DELETE", auth: true });
+}
+
+export type ReturnAction = "list" | "withdraw";
+
+const returnPath = (id: string) => `/api/tickets/${encodeURIComponent(id)}/return`;
+
+export function fetchTicketReturn(id: string, signal: AbortSignal): Promise<TicketReturn> {
+  return api(returnPath(id), { auth: true, signal });
+}
+
+/** Offers the ticket to the waitlist, or takes it back. Doing it twice changes nothing. */
+export function changeReturn(id: string, action: ReturnAction): Promise<TicketReturn> {
+  return api(returnPath(id), { method: action === "list" ? "POST" : "DELETE", auth: true });
 }
 
 /** What a link is for. Works without signing in. */

@@ -149,8 +149,9 @@ export class BookingsRepository {
     return booking && { id: booking.id, seatIds: booking.seats.map((seat) => seat.seatId) };
   }
 
-  async countTickets(tx: Tx, userId: string, eventId: string): Promise<number> {
-    return tx.bookingSeat.count({
+  /** What this person bought, including tickets that they gave to a friend. */
+  async countTickets(userId: string, eventId: string, db: Tx = prisma): Promise<number> {
+    return db.bookingSeat.count({
       where: { active: true, booking: { userId, eventId, status: "CONFIRMED" } },
     });
   }

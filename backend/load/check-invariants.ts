@@ -92,6 +92,21 @@ const invariants: Invariant[] = [
          OR h."qrVersion" IS DISTINCT FROM t."qrVersion"
     `,
   },
+  {
+    rule: "A ticket on offer belongs to the person who bought it, and nobody can claim it",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT r."ticketId", r."sellerId", t."ownerId", b."userId" AS "buyerId",
+             l.id AS "linkId"
+      FROM ticket_returns r
+      JOIN tickets t ON t.id = r."ticketId"
+      JOIN booking_seats bs ON bs.id = t."bookingSeatId"
+      JOIN bookings b ON b.id = bs."bookingId"
+      LEFT JOIN ticket_transfers l ON l."ticketId" = t.id
+        AND l."claimedAt" IS NULL AND l."cancelledAt" IS NULL AND l."expiresAt" > now()
+      WHERE r.status = 'LISTED'
+        AND (t."ownerId" <> r."sellerId" OR b."userId" <> r."sellerId" OR l.id IS NOT NULL)
+    `,
+  },
 ];
 
 try {

@@ -256,6 +256,12 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `DELETE /api/tickets/:id/share` | Owner | Turns the link off |
 | `POST /api/ticket-claims/preview` | Anyone with the link | The event and the seat: `{ "token": "..." }` |
 | `POST /api/ticket-claims` | Signed in | Claims the ticket: `{ "token": "..." }` |
+| `GET /api/tickets/:id/return` | Owner | Whether the ticket can be returned, until when, for how much, and how many people are waiting |
+| `POST /api/tickets/:id/return` | Owner | Offers the ticket to the waitlist. Doing it again changes nothing. |
+| `DELETE /api/tickets/:id/return` | Owner | Takes it off offer again |
+| `GET /api/events/:id/waitlist` | Signed in | Your status and how many people are ahead of you |
+| `POST /api/events/:id/waitlist` | Signed in | Joins the waitlist. Joining again changes nothing. |
+| `DELETE /api/events/:id/waitlist` | Signed in | Gives up your place |
 | `POST /api/webhooks/fake-pay` or `/stripe` | Payment provider | Reports a payment. Must be signed. |
 
 | Error code | Status | Meaning |
@@ -277,6 +283,12 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `LINK_EXPIRED` | 409 | The 48 hours are over, or the event has started |
 | `OWN_TICKET` | 409 | The owner tried to claim their own ticket |
 | `EVENT_STARTED` | 403 | A ticket cannot be shared any more once the event has started |
+| `TICKET_LISTED` | 409 | A ticket that is on offer for return cannot be shared |
+| `TICKET_SHARED` | 409 | A ticket with a working link cannot be returned |
+| `NOT_THE_BUYER` | 403 | Only the person who paid for a ticket can return it |
+| `RETURNS_CLOSED` | 403 | The event starts in less than 24 hours |
+| `WAITLIST_CLOSED` | 403 | The same, for joining the waitlist |
+| `SEATS_AVAILABLE` | 409 | There are free seats, so there is nothing to wait for |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
 
 ## Rush demo endpoints
@@ -329,6 +341,8 @@ Signing in, signing up, and everything that sends or checks an emailed code are 
 | Starting a payment | 30 a minute | person |
 | Sharing or claiming a ticket | 30 a minute | person |
 | Looking at a shared ticket | 120 a minute | address |
+| Offering a ticket for return | 30 a minute | person |
+| Joining a waitlist | 30 a minute | person |
 | Creating or changing an event, or its waiting room | 60 an hour | person |
 | Uploading a poster | 30 an hour | person |
 
@@ -353,6 +367,18 @@ The owner creates a link and sends it to a friend. The friend signs in and claim
 - **Every change is written to `ticket_history`,** in the same transaction. A trigger refuses to change a row there. `npm run check:invariants` compares the last entry of each ticket with its owner and QR version.
 
 **Known limit:** we cannot see if someone asks for money before they send a link.
+
+### Returning a ticket and the waitlist
+
+**Not finished yet.** People can join the waitlist and offer a ticket for return. Passing the ticket on, the payment for it and the seller's refund are the next two steps. Until then, a ticket on offer simply stays with its owner.
+
+- **The owner risks nothing.** A ticket on offer stays theirs, with the same QR code, until someone else has paid for it.
+- **Only the person who paid can return a ticket,** because the refund goes to them. A friend who got it through a link has to share it back first.
+- **A ticket is never shared and on offer at the same time.** Both changes lock the ticket first, so if they arrive together, one of them is refused. A unique index allows only one open offer per ticket.
+- **The waitlist is first come, first served.** Every person has one row per event, so sending many requests does not help. Someone who leaves and joins again starts at the back.
+- **Both close 24 hours before the event.** Nothing has to run at that moment: an offer simply stops counting.
+
+**Known limit:** the waitlist is only for returned tickets. If someone lets go of seats without paying, they go back on the seat map for everyone. People on the waitlist are not asked first.
 
 ### How a double booking is prevented
 

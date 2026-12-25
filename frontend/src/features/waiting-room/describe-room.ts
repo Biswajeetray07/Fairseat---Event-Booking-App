@@ -43,7 +43,7 @@ export function describeRoom(situation: RoomSituation): RoomDescription {
   if (isSoldOut) {
     return {
       title: "This event is sold out",
-      text: "Every seat has been paid for, so nobody else can come in.",
+      text: "Every seat has been paid for, so nobody else can come in. The page of the event has a waitlist for returned tickets.",
     };
   }
 

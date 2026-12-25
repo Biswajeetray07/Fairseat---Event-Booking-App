@@ -17,6 +17,7 @@ import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
 import { errorMessage } from "../../lib/api-errors";
 import { formatDateTime, formatMoney } from "../../lib/format";
+import { ReturnTicket } from "./ReturnTicket";
 import { ShareTicket } from "./ShareTicket";
 import { useTicket } from "./tickets.hooks";
 import type { Ticket } from "./tickets.types";
@@ -104,7 +105,8 @@ export function TicketPage() {
           // Stays on the page without a connection, because people need it at the entrance
           <>
             <TicketCard ticket={ticket.data} />
-            <ShareTicket ticket={ticket.data} />
+            {!ticket.data.isListed && <ShareTicket ticket={ticket.data} />}
+            <ReturnTicket ticket={ticket.data} />
           </>
         ) : isGone ? (
           <StateMessage

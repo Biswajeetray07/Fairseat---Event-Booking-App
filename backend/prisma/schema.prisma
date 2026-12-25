@@ -43,6 +43,8 @@ model User {
   waitingRoomEntries WaitingRoomEntry[]
   ticketHistory      TicketHistoryEntry[]
   claimedTransfers   TicketTransfer[]
+  waitlistEntries    WaitlistEntry[]
+  ticketReturns      TicketReturn[]
 
   @@map("users")
 }
@@ -150,6 +152,7 @@ model Event {
   seats              Seat[]
   bookings           Booking[]
   waitingRoomEntries WaitingRoomEntry[]
+  waitlistEntries    WaitlistEntry[]
 
   @@index([organizerId])
   @@index([status, startsAt, id])
@@ -451,6 +454,7 @@ model Ticket {
   owner       User                 @relation(fields: [ownerId], references: [id])
   history     TicketHistoryEntry[]
   transfers   TicketTransfer[]
+  returns     TicketReturn[]
 
   @@index([ownerId])
   @@map("tickets")
@@ -502,4 +506,54 @@ model TicketTransfer {
   @@index([ticketId])
   @@index([claimedById])
   @@map("ticket_transfers")
+}
+
+// ─── Returns & Waitlist ───
+
+enum WaitlistStatus {
+  WAITING
+  LEFT
+}
+
+/// Someone who wants a ticket for a sold out event. First come, first served.
+model WaitlistEntry {
+  id       Int            @id @default(autoincrement())
+  eventId  String
+  userId   String
+  /// Starts again when someone joins again after leaving
+  joinedAt DateTime       @default(now()) @db.Timestamptz(3)
+  status   WaitlistStatus @default(WAITING)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@index([eventId, status, joinedAt, id])
+  @@index([userId])
+  @@map("waitlist_entries")
+}
+
+enum TicketReturnStatus {
+  /// On offer for the waitlist. Stops counting 24 hours before the event.
+  LISTED
+  /// The owner took it back
+  CANCELLED
+}
+
+/// A ticket that its buyer wants to give back. It stays theirs until someone else has paid for it.
+/// A unique index in the returns_and_waitlist migration allows one LISTED row per ticket.
+model TicketReturn {
+  id        String             @id @default(uuid())
+  ticketId  String
+  sellerId  String
+  status    TicketReturnStatus @default(LISTED)
+  createdAt DateTime           @default(now()) @db.Timestamptz(3)
+  closedAt  DateTime?          @db.Timestamptz(3)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  seller User   @relation(fields: [sellerId], references: [id])
+
+  @@index([ticketId])
+  @@index([sellerId])
+  @@map("ticket_returns")
 }

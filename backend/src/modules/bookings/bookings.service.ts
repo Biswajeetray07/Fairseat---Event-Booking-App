@@ -165,7 +165,7 @@ export class BookingsService {
     tx: Prisma.TransactionClient,
     { userId, eventId, seatIds, ticketLimit }: HoldRequest,
   ): Promise<void> {
-    const alreadyBought = await bookingsRepository.countTickets(tx, userId, eventId);
+    const alreadyBought = await bookingsRepository.countTickets(userId, eventId, tx);
     if (alreadyBought + seatIds.length <= ticketLimit) return;
 
     throw new UnprocessableError(`You can have at most ${ticketLimit} tickets for this event`, {

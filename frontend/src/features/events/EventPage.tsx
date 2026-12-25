@@ -18,13 +18,14 @@ import { describeHoldProblem } from "../bookings/hold-problems";
 import { HOLD_PANEL_ID, HoldPanel, type HoldButton, type PickedSeat } from "../bookings/HoldPanel";
 import { MobileHoldBar } from "../bookings/MobileHoldBar";
 import { clearSavedSelection, saveSelection } from "../seats/saved-selection";
-import { seatName } from "../seats/seat-layout";
+import { seatName, seatsLeftAt } from "../seats/seat-layout";
 import { SeatMap } from "../seats/SeatMap";
 import { SeatMapSkeleton } from "../seats/SeatMapSkeleton";
 import { useSeatPicker } from "../seats/useSeatPicker";
 import { statusAt } from "../waiting-room/turn";
 import { useWaitingRoom } from "../waiting-room/waiting-room.hooks";
 import { WaitingRoomNotice } from "../waiting-room/WaitingRoomNotice";
+import { WaitlistPanel } from "../waitlist/WaitlistPanel";
 import { EventDetails, type SaleState } from "./EventDetails";
 import type { EventDetail } from "./events.types";
 import { useEvent } from "./useEvent";
@@ -125,6 +126,13 @@ function EventContent({ event }: { event: EventDetail }) {
       : null;
   const hasToWait = hasLine && turnEndsAt === null;
   const canPick = sale === "open" && !activeHold && !hasToWait;
+  const seatsLeft = seatsById ? seatsLeftAt(seatsById.values(), serverNow) : "FREE";
+  // People in the waiting room keep their place in line while held seats can still come back
+  const showWaitlist =
+    sale === "open" &&
+    !activeHold &&
+    !isHolding &&
+    (hasToWait ? seatsLeft === "SOLD_OUT" : seatsLeft !== "FREE");
 
   function holdSeats(): void {
     if (!user) {
@@ -195,7 +203,9 @@ function EventContent({ event }: { event: EventDetail }) {
         </div>
 
         <div className="lg:col-span-4">
-          {event.waitingRoom && hasToWait && !activeHold && !isHolding ? (
+          {showWaitlist ? (
+            <WaitlistPanel eventId={event.id} serverNow={serverNow} />
+          ) : event.waitingRoom && hasToWait && !activeHold && !isHolding ? (
             <WaitingRoomNotice
               eventId={event.id}
               opensAt={event.waitingRoom.opensAt}

@@ -166,7 +166,7 @@ function WaitingRoomContent({ event }: { event: EventDetail }) {
             onLeave={() => change.mutate("leave")}
           />
         )}
-        {!hasPlace && (
+        {(!hasPlace || (isSoldOut && status !== "INSIDE")) && (
           <ButtonLink to={eventPath} variant="secondary">
             Look at the event
           </ButtonLink>

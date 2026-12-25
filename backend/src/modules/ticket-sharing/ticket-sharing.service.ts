@@ -4,6 +4,9 @@ import { ConflictError, ForbiddenError, NotFoundError } from "../../errors/app.e
 import type { Prisma } from "../../generated/prisma/client.js";
 import { hashToken } from "../../lib/jwt.js";
 import { bookingsRepository } from "../bookings/bookings.repository.js";
+import { ticketReturnsRepository } from "../ticket-returns/ticket-returns.repository.js";
+import { returnsCloseAt } from "../ticket-returns/ticket-returns.schedule.js";
+import { ticketsRepository } from "../tickets/tickets.repository.js";
 import { LINK_LIFETIME_MS } from "./ticket-sharing.constants.js";
 import {
   toSharedTicketDTO,
@@ -11,11 +14,7 @@ import {
   type ShareLinkDTO,
   type SharedTicketDTO,
 } from "./ticket-sharing.dto.js";
-import {
-  ticketSharingRepository,
-  type LockedTicket,
-  type TransferRecord,
-} from "./ticket-sharing.repository.js";
+import { ticketSharingRepository, type TransferRecord } from "./ticket-sharing.repository.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -46,12 +45,21 @@ export class TicketSharingService {
     const token = randomBytes(32).toString("base64url");
 
     const expiresAt = await bookingsRepository.transaction(async (tx) => {
-      const ticket = await this.lockOwn(tx, ticketId, userId);
+      const ticket = await ticketsRepository.lockOwned(tx, ticketId, userId);
       const now = await bookingsRepository.readClock(tx);
       if (now >= ticket.startsAt) {
         throw new ForbiddenError("This event has already started, so the ticket stays with you", {
           code: "EVENT_STARTED",
         });
+      }
+      if (await ticketReturnsRepository.hasListed(tx, ticketId)) {
+        if (now < returnsCloseAt(ticket.startsAt)) {
+          throw new ConflictError("Take this ticket back from the waitlist before you share it", {
+            code: "TICKET_LISTED",
+          });
+        }
+        // Too late to be sold, so the offer is over
+        await ticketReturnsRepository.cancelListed(tx, ticketId, now);
       }
 
       const linkEndsAt = new Date(
@@ -72,7 +80,7 @@ export class TicketSharingService {
   /** Turns the link off. Doing it again changes nothing. */
   async stopSharing(userId: string, ticketId: string): Promise<void> {
     await bookingsRepository.transaction(async (tx) => {
-      await this.lockOwn(tx, ticketId, userId);
+      await ticketsRepository.lockOwned(tx, ticketId, userId);
       const now = await bookingsRepository.readClock(tx);
       await ticketSharingRepository.cancelOpen(tx, ticketId, now);
     });
@@ -93,7 +101,7 @@ export class TicketSharingService {
     const { ticketId } = await this.findTransfer(token);
 
     await bookingsRepository.transaction(async (tx) => {
-      const ticket = await ticketSharingRepository.lockTicket(tx, ticketId);
+      const ticket = await ticketsRepository.lock(tx, ticketId);
       if (!ticket) throw new NotFoundError("This link is not valid");
       // Read again, because someone else may have claimed it while we waited for the lock
       const transfer = await this.findTransfer(token, tx);
@@ -117,13 +125,6 @@ export class TicketSharingService {
     const transfer = await ticketSharingRepository.findByTokenHash(hashToken(token), tx);
     if (!transfer) throw new NotFoundError("This link is not valid");
     return transfer;
-  }
-
-  /** Other people's tickets are answered like tickets that do not exist. */
-  private async lockOwn(tx: Tx, ticketId: string, userId: string): Promise<LockedTicket> {
-    const ticket = await ticketSharingRepository.lockTicket(tx, ticketId);
-    if (ticket?.ownerId !== userId) throw new NotFoundError("Ticket not found");
-    return ticket;
   }
 }
 

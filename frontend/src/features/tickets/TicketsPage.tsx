@@ -42,6 +42,7 @@ function TicketRow({ ticket }: { ticket: Ticket }) {
         <span className="caption-2 text-ink-secondary">
           {ticket.section} · {ticket.tier}
           {ticket.share && " · Waiting for a friend"}
+          {ticket.isListed && " · Offered for return"}
         </span>
       </div>
       <span className="caption-1 flex items-center gap-2 rounded-sm bg-surface px-3 py-2 text-ink">

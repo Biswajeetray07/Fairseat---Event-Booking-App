@@ -16,6 +16,7 @@ import { healthRouter } from "./modules/health/health.routes.js";
 import { metricsRouter } from "./modules/metrics/metrics.routes.js";
 import { paymentsRouter, webhooksRouter } from "./modules/payments/payments.routes.js";
 import { seatsRouter } from "./modules/seats/seats.routes.js";
+import { ticketReturnsRouter } from "./modules/ticket-returns/ticket-returns.routes.js";
 import {
   ticketClaimsRouter,
   ticketSharingRouter,
@@ -23,6 +24,7 @@ import {
 import { ticketsRouter } from "./modules/tickets/tickets.routes.js";
 import { userRouter } from "./modules/user/user.routes.js";
 import { waitingRoomRouter } from "./modules/waiting-room/waiting-room.routes.js";
+import { waitlistRouter } from "./modules/waitlist/waitlist.routes.js";
 
 const app = express();
 
@@ -45,10 +47,10 @@ app.use("/healthz", healthRouter);
 if (env.NODE_ENV !== "production") app.use("/metrics", metricsRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
-app.use("/api/events", eventsRouter, seatsRouter, holdsRouter, waitingRoomRouter);
+app.use("/api/events", eventsRouter, seatsRouter, holdsRouter, waitingRoomRouter, waitlistRouter);
 app.use("/api/organizer/events", organizerEventsRouter);
 app.use("/api/bookings", bookingsRouter, paymentsRouter);
-app.use("/api/tickets", ticketsRouter, ticketSharingRouter);
+app.use("/api/tickets", ticketsRouter, ticketSharingRouter, ticketReturnsRouter);
 app.use("/api/ticket-claims", ticketClaimsRouter);
 if (env.DEMO_ENABLED) app.use("/api/demo", demoRouter);
 

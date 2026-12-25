@@ -1,3 +1,4 @@
+import { NotFoundError } from "../../errors/app.error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 
@@ -9,6 +10,8 @@ const TICKET = {
     where: { claimedAt: null, cancelledAt: null },
     select: { expiresAt: true },
   },
+  /** Set if the owner wants to return it. That stops counting a day before the event. */
+  returns: { where: { status: "LISTED" }, select: { id: true } },
   bookingSeat: {
     select: {
       price: true,
@@ -22,6 +25,7 @@ const TICKET = {
       },
       booking: {
         select: {
+          userId: true,
           event: { select: { id: true, title: true, venue: true, city: true, startsAt: true } },
         },
       },
@@ -31,7 +35,46 @@ const TICKET = {
 
 export type TicketRecord = Prisma.TicketGetPayload<{ select: typeof TICKET }>;
 
+export interface LockedTicket {
+  id: string;
+  ownerId: string;
+  /** Who paid for it. Someone else can own it by now. */
+  buyerId: string;
+  qrVersion: number;
+  startsAt: Date;
+}
+
 export class TicketsRepository {
+  // ─── Locks ─────────────────────────────────────────────────────────────────
+  // Everything that changes a ticket, its link or its return has to lock the ticket first.
+
+  /** Waits until nobody else is changing this ticket, then returns it as it is now. */
+  async lock(tx: Prisma.TransactionClient, id: string): Promise<LockedTicket | null> {
+    const [ticket] = await tx.$queryRaw<LockedTicket[]>`
+      SELECT t.id, t."ownerId", b."userId" AS "buyerId", t."qrVersion", e."startsAt"
+      FROM tickets t
+      JOIN booking_seats bs ON bs.id = t."bookingSeatId"
+      JOIN bookings b ON b.id = bs."bookingId"
+      JOIN events e ON e.id = b."eventId"
+      WHERE t.id = ${id}
+      FOR UPDATE OF t
+    `;
+    return ticket ?? null;
+  }
+
+  /** Other people's tickets are answered like tickets that do not exist. */
+  async lockOwned(
+    tx: Prisma.TransactionClient,
+    id: string,
+    ownerId: string,
+  ): Promise<LockedTicket> {
+    const ticket = await this.lock(tx, id);
+    if (ticket?.ownerId !== ownerId) throw new NotFoundError("Ticket not found");
+    return ticket;
+  }
+
+  // ─── Reads and changes ─────────────────────────────────────────────────────
+
   /** One ticket for every seat of a booking that was just paid for. */
   async createForBooking(
     tx: Prisma.TransactionClient,

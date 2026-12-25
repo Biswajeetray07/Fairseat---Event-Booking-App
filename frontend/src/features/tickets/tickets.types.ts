@@ -14,6 +14,25 @@ export interface Ticket {
   qrCode: string;
   /** Set while a friend can claim this ticket with a link. */
   share: { expiresAt: string } | null;
+  /** On offer for the waitlist. It cannot be shared at the same time. */
+  isListed: boolean;
+}
+
+export interface TicketReturn {
+  status:
+    | "NOT_LISTED"
+    /** On offer. The ticket stays valid until someone has paid for it. */
+    | "LISTED"
+    /** A friend gave them the ticket, so the refund would go to someone else. */
+    | "NOT_THE_BUYER"
+    /** It is too late to return it. */
+    | "CLOSED";
+  closesAt: string;
+  /** Leaves out the owner of the ticket. */
+  peopleWaiting: number;
+  /** In the smallest unit of the currency (paise for INR). */
+  refundAmount: number;
+  currency: string;
 }
 
 export interface ShareLink {

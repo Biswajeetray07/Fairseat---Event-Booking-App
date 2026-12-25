@@ -45,6 +45,20 @@ export function seatStatusAt(seat: Seat, serverNow: number): SeatStatus {
   return holdRanOut ? "AVAILABLE" : seat.status;
 }
 
+/** ALL_HELD means that unpaid seats can still come back. */
+export function seatsLeftAt(
+  seats: Iterable<Seat>,
+  serverNow: number,
+): "FREE" | "ALL_HELD" | "SOLD_OUT" {
+  let isAnyHeld = false;
+  for (const seat of seats) {
+    const status = seatStatusAt(seat, serverNow);
+    if (status === "AVAILABLE") return "FREE";
+    if (status === "HELD") isAnyHeld = true;
+  }
+  return isAnyHeld ? "ALL_HELD" : "SOLD_OUT";
+}
+
 /** For example "C7". */
 export function seatName(seat: Pick<Seat, "rowLabel" | "number">): string {
   return `${seat.rowLabel}${seat.number}`;

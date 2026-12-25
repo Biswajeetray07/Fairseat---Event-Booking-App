@@ -2,12 +2,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "../../lib/api";
 import { RETRY_SAFELY } from "../../lib/retry";
 import {
+  changeReturn,
   claimTicket,
   fetchSharedTicket,
   fetchTicket,
+  fetchTicketReturn,
   fetchTickets,
   shareTicket,
   stopSharing,
+  type ReturnAction,
 } from "./tickets.api";
 
 // Every key starts with "tickets", so signing out can remove them all at once.
@@ -51,6 +54,25 @@ export function useStopSharing(id: string) {
     ...RETRY_SAFELY,
     mutationFn: () => stopSharing(id),
     // Also after an error, because a friend may have claimed it in the meantime
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ["tickets"] }),
+  });
+}
+
+/** Whether the owner can return this ticket, and how many people are waiting for one. */
+export function useTicketReturn(id: string) {
+  return useQuery({
+    queryKey: ["tickets", id, "return"],
+    queryFn: ({ signal }) => fetchTicketReturn(id, signal),
+    staleTime: 0,
+  });
+}
+
+export function useChangeReturn(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...RETRY_SAFELY,
+    mutationFn: (action: ReturnAction) => changeReturn(id, action),
+    // Also after an error, because the ticket may have changed in another tab
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["tickets"] }),
   });
 }

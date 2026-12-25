@@ -1,5 +1,6 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
+import type { LockedTicket } from "../tickets/tickets.repository.js";
 
 const TRANSFER = {
   id: true,
@@ -33,33 +34,20 @@ const TRANSFER = {
 
 export type TransferRecord = Prisma.TicketTransferGetPayload<{ select: typeof TRANSFER }>;
 
-export interface LockedTicket {
-  id: string;
-  ownerId: string;
-  qrVersion: number;
-  startsAt: Date;
-}
-
 type Tx = Prisma.TransactionClient;
 
-/** Everything that changes a ticket or its links has to lock the ticket first. */
+/** For every change, the caller must already hold the lock on the ticket. */
 export class TicketSharingRepository {
-  /** Waits until nobody else is changing this ticket, then returns it as it is now. */
-  async lockTicket(tx: Tx, ticketId: string): Promise<LockedTicket | null> {
-    const [ticket] = await tx.$queryRaw<LockedTicket[]>`
-      SELECT t.id, t."ownerId", t."qrVersion", e."startsAt"
-      FROM tickets t
-      JOIN booking_seats bs ON bs.id = t."bookingSeatId"
-      JOIN bookings b ON b.id = bs."bookingId"
-      JOIN events e ON e.id = b."eventId"
-      WHERE t.id = ${ticketId}
-      FOR UPDATE OF t
-    `;
-    return ticket ?? null;
-  }
-
   async findByTokenHash(tokenHash: string, db: Tx = prisma): Promise<TransferRecord | null> {
     return db.ticketTransfer.findUnique({ where: { tokenHash }, select: TRANSFER });
+  }
+
+  /** Whether someone could claim the ticket right now. */
+  async hasWorkingLink(tx: Tx, ticketId: string, now: Date): Promise<boolean> {
+    const count = await tx.ticketTransfer.count({
+      where: { ticketId, claimedAt: null, cancelledAt: null, expiresAt: { gt: now } },
+    });
+    return count > 0;
   }
 
   async create(

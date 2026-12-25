@@ -1,3 +1,4 @@
+import { returnsCloseAt } from "../ticket-returns/ticket-returns.schedule.js";
 import { createQrCode } from "./tickets.qr.js";
 import type { TicketRecord } from "./tickets.repository.js";
 
@@ -15,14 +16,18 @@ export interface TicketDTO {
   qrCode: string;
   /** Set while someone could claim this ticket with a link. The link itself is not stored. */
   share: { expiresAt: Date } | null;
+  /** On offer for the waitlist. It cannot be shared at the same time. */
+  isListed: boolean;
 }
 
 export function toTicketDTO(ticket: TicketRecord): TicketDTO {
   const { price, seat, booking } = ticket.bookingSeat;
+  const { id, title, venue, city, startsAt } = booking.event;
   const [link] = ticket.transfers;
+  const now = new Date();
   return {
     id: ticket.id,
-    event: booking.event,
+    event: { id, title, venue, city, startsAt },
     section: seat.section,
     rowLabel: seat.rowLabel,
     number: seat.number,
@@ -30,6 +35,7 @@ export function toTicketDTO(ticket: TicketRecord): TicketDTO {
     price,
     currency: seat.tier.currency,
     qrCode: createQrCode(ticket),
-    share: link && link.expiresAt > new Date() ? { expiresAt: link.expiresAt } : null,
+    share: link && link.expiresAt > now ? { expiresAt: link.expiresAt } : null,
+    isListed: ticket.returns.length > 0 && now < returnsCloseAt(startsAt),
   };
 }
