@@ -1,4 +1,5 @@
 import { ArmchairIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
 import { Container } from "../../components/ui/Container";
@@ -9,6 +10,7 @@ import { useNow } from "../../hooks/useNow";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
 import { formatCountdown, formatNumber } from "../../lib/format";
+import { readClearedRun, rememberClearedRun } from "./cleared-run";
 import { useDemo, useStartDemo } from "./demo.hooks";
 import type { DemoPhase, DemoRun } from "./demo.types";
 import { DemoNumbers } from "./DemoNumbers";
@@ -30,6 +32,7 @@ function phaseText(run: DemoRun): string {
 function DemoContent() {
   const query = useDemo();
   const start = useStartDemo();
+  const [clearedRun, setClearedRun] = useState(readClearedRun);
   const now = useNow();
 
   if (query.isPending) {
@@ -64,10 +67,16 @@ function DemoContent() {
   }
 
   const demo = query.data;
-  const { run } = demo;
+  // The next run started later, so it shows up again by itself
+  const run = demo.run?.startedAt === clearedRun ? null : demo.run;
   const serverNow = now + Date.parse(demo.serverTime) - query.dataUpdatedAt;
   const waitMs = demo.nextStartAt ? Date.parse(demo.nextStartAt) - serverNow : 0;
   const isRunning = run?.isRunning === true;
+
+  function clear(startedAt: string): void {
+    rememberClearedRun(startedAt);
+    setClearedRun(startedAt);
+  }
 
   return (
     <>
@@ -85,6 +94,15 @@ function DemoContent() {
                   ? `Next rush in ${formatCountdown(waitMs)}`
                   : "Start the rush"}
           </Button>
+          {run && !isRunning && (
+            <Button
+              variant="secondary"
+              disabled={start.isPending}
+              onClick={() => clear(run.startedAt)}
+            >
+              Clear the result
+            </Button>
+          )}
           {run && (
             <p role="status" className="body-5 text-ink-secondary">
               {phaseText(run)}
