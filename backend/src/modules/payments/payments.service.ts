@@ -72,10 +72,40 @@ export class PaymentsService {
     if (settled) seatUpdates.publish(settled.eventId, settled.seatIds);
   }
 
+  /**
+   * For a buyer who has just come back from paying. Asks the provider right away, so they do not
+   * have to wait for its message. If both arrive at once, the payment is still settled only once.
+   */
+  async check(userId: string, bookingId: string): Promise<void> {
+    const booking = await paymentsRepository.findToCheck(bookingId, userId);
+    if (!booking) throw new NotFoundError("Booking not found");
+
+    const { payment } = booking;
+    // Another provider would not know it
+    if (payment?.status !== "PENDING" || payment.provider !== env.PAYMENT_PROVIDER) return;
+    if (!payment.providerPaymentId) return;
+
+    const { status, ...paid } = await this.askProvider(payment.id, payment.providerPaymentId);
+    if (status === "SUCCEEDED") await this.handlePaid(paid);
+  }
+
   /** For a payment that we asked the provider about ourselves. */
   async handlePaid(paid: PaidPayment): Promise<void> {
     const settled = await bookingsRepository.transaction((tx) => this.settle(tx, paid));
     if (settled) seatUpdates.publish(settled.eventId, settled.seatIds);
+  }
+
+  private async askProvider(paymentId: string, providerPaymentId: string) {
+    try {
+      return await paymentProvider.getPayment(providerPaymentId);
+    } catch (err) {
+      logger.error({ err, paymentId }, "Could not check a payment for a waiting buyer");
+      throw new ServiceUnavailableError(
+        "The payment provider is not answering. Your payment is checked again by itself.",
+        5,
+        "PAYMENT_UNAVAILABLE",
+      );
+    }
   }
 
   /** Returns the saved answer if this request was finished before. */

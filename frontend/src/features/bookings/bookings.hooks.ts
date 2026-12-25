@@ -2,6 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import { useEffect, useState } from "react";
 import { RETRY_SAFELY } from "../../lib/retry";
 import {
+  checkPayment,
   fetchBooking,
   fetchBookings,
   holdSeats,
@@ -21,8 +22,8 @@ export function bookingQuery(id: string) {
 }
 
 /**
- * How often to ask the server again, in milliseconds. A payment is confirmed by a message from
- * the payment provider to our server, so the page has to keep asking until that has happened.
+ * How often to ask the server again, in milliseconds. A payment is confirmed between the payment
+ * provider and our server, so the page has to keep asking until that has happened.
  */
 function pollInterval(booking: Booking | undefined, hasJustPaid: boolean): number | false {
   const payment = booking?.payment;
@@ -40,6 +41,24 @@ export function useBooking(id: string, hasJustPaid: boolean) {
     ...bookingQuery(id),
     refetchInterval: (query) => pollInterval(query.state.data, hasJustPaid),
   });
+}
+
+/**
+ * Does not wait for the provider's message when the buyer comes back from paying. If this fails,
+ * nothing is lost: the message or a job on the server confirms the payment a little later.
+ */
+export function useCheckPayment(id: string, hasJustPaid: boolean): void {
+  const queryClient = useQueryClient();
+  const { mutate } = useMutation({
+    // A payment that was confirmed before is not confirmed again
+    ...RETRY_SAFELY,
+    mutationFn: () => checkPayment(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: bookingQuery(id).queryKey }),
+  });
+
+  useEffect(() => {
+    if (hasJustPaid) mutate();
+  }, [hasJustPaid, mutate]);
 }
 
 /** The user's own bookings. Give an event ID to get only the ones for that event. */

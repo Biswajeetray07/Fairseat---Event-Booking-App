@@ -27,6 +27,14 @@ export function releaseBooking(id: string): Promise<Booking> {
   return api(`/api/bookings/${encodeURIComponent(id)}`, { method: "DELETE", auth: true });
 }
 
+/** Makes the server ask the payment provider right away whether this booking was paid. */
+export function checkPayment(bookingId: string): Promise<null> {
+  return api(`/api/bookings/${encodeURIComponent(bookingId)}/payment/check`, {
+    method: "POST",
+    auth: true,
+  });
+}
+
 /**
  * Asks for a checkout page. Sending the same key again returns the same answer, so a repeated
  * click or a retry can never start a second payment.

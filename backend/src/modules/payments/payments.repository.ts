@@ -97,6 +97,16 @@ export class PaymentsRepository {
 
   // ─── After the buyer has paid ──────────────────────────────────────────────
 
+  /** Null if this user has no such booking. */
+  async findToCheck(bookingId: string, userId: string) {
+    return prisma.booking.findFirst({
+      where: { id: bookingId, userId },
+      select: {
+        payment: { select: { id: true, status: true, provider: true, providerPaymentId: true } },
+      },
+    });
+  }
+
   /** Returns false if this message was handled before. Two at once wait for each other. */
   async recordWebhookEvent(tx: Tx, id: string): Promise<boolean> {
     const { count } = await tx.webhookEvent.createMany({ data: [{ id }], skipDuplicates: true });

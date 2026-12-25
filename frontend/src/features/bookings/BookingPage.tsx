@@ -1,4 +1,4 @@
-import { ReceiptXIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { CircleNotchIcon, ReceiptXIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useParams, useSearchParams } from "react-router";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -14,7 +14,7 @@ import { ApiError } from "../../lib/api";
 import { formatCountdown, formatMoney } from "../../lib/format";
 import { statusAt } from "./booking-status";
 import { headingOf, mayHavePaid, viewOf } from "./booking-view";
-import { useBooking, useReleaseBooking, useStartPayment } from "./bookings.hooks";
+import { useBooking, useCheckPayment, useReleaseBooking, useStartPayment } from "./bookings.hooks";
 import type { Booking } from "./bookings.types";
 import { BookingSummary } from "./BookingSummary";
 
@@ -65,7 +65,14 @@ function BookingContent({ booking, hasJustPaid }: { booking: Booking; hasJustPai
     <Container className="pt-16">
       <div className="mx-auto flex max-w-2xl flex-col gap-8">
         <header className="flex flex-col gap-3">
-          {isHeld && (
+          {view === "confirming" && (
+            <CircleNotchIcon
+              size={40}
+              aria-hidden="true"
+              className="animate-spin text-ink-secondary motion-reduce:animate-none"
+            />
+          )}
+          {view === "pay" && (
             <>
               <p className="caption-1 text-ink-secondary">Time left to pay</p>
               <p
@@ -82,7 +89,7 @@ function BookingContent({ booking, hasJustPaid }: { booking: Booking; hasJustPai
               <Badge tone="success">Paid</Badge>
             </div>
           )}
-          <h1 className={isHeld ? "heading-5" : "heading-4"}>{title}</h1>
+          <h1 className={view === "pay" ? "heading-5" : "heading-4"}>{title}</h1>
           <p className="body-3 text-ink-secondary">{text}</p>
         </header>
 
@@ -91,20 +98,14 @@ function BookingContent({ booking, hasJustPaid }: { booking: Booking; hasJustPai
         {payment.isError && <FormMessage tone="error">{payment.error.message}</FormMessage>}
         {release.isError && <FormMessage tone="error">{release.error.message}</FormMessage>}
 
-        {isHeld && (
+        {view === "pay" && (
           <div className="flex flex-col gap-2">
-            <Button
-              variant={view === "pay" ? "primary" : "secondary"}
-              disabled={isLeaving || isTooLateToPay}
-              onClick={openCheckout}
-            >
+            <Button disabled={isLeaving || isTooLateToPay} onClick={openCheckout}>
               {isLeaving
                 ? "Opening the payment page"
-                : view === "pay"
-                  ? `Pay ${formatMoney(booking.total, booking.currency)}`
-                  : "Not paid yet? Open the payment page again"}
+                : `Pay ${formatMoney(booking.total, booking.currency)}`}
             </Button>
-            {isTooLateToPay && view === "pay" && (
+            {isTooLateToPay && (
               <FormMessage tone="info">
                 There is less than a minute left, which is too short to pay.{" "}
                 {booking.fromWaitlist
@@ -125,11 +126,14 @@ function BookingContent({ booking, hasJustPaid }: { booking: Booking; hasJustPai
           </div>
         )}
 
-        {!isHeld && (
+        {view !== "pay" && (
           <div className="flex flex-col gap-2">
-            {view === "confirmed" && hasTickets ? (
+            {view === "confirmed" && hasTickets && (
               <ButtonLink to="/tickets">See your tickets</ButtonLink>
-            ) : (
+            )}
+            {/* Nothing to do while the payment is being confirmed, and a wrong click could cost
+                them the seats that they have just paid for */}
+            {view !== "confirming" && !(view === "confirmed" && hasTickets) && (
               <ButtonLink to={`/events/${booking.event.id}`}>
                 {view === "confirmed" || booking.fromWaitlist
                   ? "Go to the event"
@@ -171,6 +175,7 @@ function BookingLoader({ id }: { id: string }) {
   const [searchParams] = useSearchParams();
   const hasJustPaid = searchParams.get("checkout") === "done";
   const booking = useBooking(id, hasJustPaid);
+  useCheckPayment(id, hasJustPaid);
   usePageTitle("Your booking");
 
   if (booking.isPending) return <BookingPageSkeleton />;

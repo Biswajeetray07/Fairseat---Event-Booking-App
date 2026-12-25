@@ -20,6 +20,12 @@ export class PaymentsController {
     sendSuccess<PaymentDTO>(res, payment, 201);
   };
 
+  /** POST /api/bookings/:id/payment/check */
+  check = async (req: Request<{ id: string }>, res: Response): Promise<void> => {
+    await paymentsService.check(currentUser(req).id, req.params.id);
+    sendSuccess<null>(res, null);
+  };
+
   /** POST /api/webhooks/fake-pay or /api/webhooks/stripe */
   webhook = async (req: Request, res: Response): Promise<void> => {
     const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);

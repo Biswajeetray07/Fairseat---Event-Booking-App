@@ -365,6 +365,53 @@ describe("the provider's webhook", { timeout: 60_000 }, () => {
   });
 });
 
+describe("a buyer who comes back from the payment page", { timeout: 60_000 }, () => {
+  function checkPayment(bookingId: string, authorization = buyer) {
+    return request(app)
+      .post(`/api/bookings/${bookingId}/payment/check`)
+      .set("Authorization", authorization);
+  }
+
+  it("gets the tickets at once, even if the provider's message is late", async () => {
+    const { bookingId } = await holdAndPay(buyer, [seatIds[0]]);
+
+    expect((await checkPayment(bookingId)).status).toBe(200);
+
+    expect((await getBooking(bookingId, buyer)).status).toBe("CONFIRMED");
+    expect(await countTickets(bookingId)).toBe(1);
+  });
+
+  it("gets one ticket if the message arrives in the same moment", async () => {
+    const { bookingId, payment } = await holdAndPay(buyer, [seatIds[0]]);
+
+    const answers = await Promise.all([
+      checkPayment(bookingId),
+      sendWebhook(payment),
+      checkPayment(bookingId),
+    ]);
+
+    expect(answers.map((res) => res.status)).toEqual([200, 200, 200]);
+    expect(await countTickets(bookingId)).toBe(1);
+    expect(refundsAtProvider(payment)).toEqual([]);
+  });
+
+  it("gets nothing without having paid", async () => {
+    const bookingId = await holdSeats(buyer, [seatIds[0]]);
+    expect((await checkPayment(bookingId)).status).toBe(200);
+    await startPayment(buyer, bookingId);
+    expect((await checkPayment(bookingId)).status).toBe(200);
+
+    expect((await getBooking(bookingId, buyer)).status).toBe("PENDING");
+    expect(await countTickets(bookingId)).toBe(0);
+  });
+
+  it("can only ask about their own booking", async () => {
+    const { bookingId } = await holdAndPay(buyer, [seatIds[0]]);
+    expect((await checkPayment(bookingId, otherBuyer)).status).toBe(404);
+    expect((await getBooking(bookingId, buyer)).status).toBe("PENDING");
+  });
+});
+
 describe("the checkout page", { timeout: 60_000 }, () => {
   /** Tries to pay on the page, like a buyer who left it open. Returns the page's status. */
   async function payOnPage(payment: FakePayment): Promise<number> {

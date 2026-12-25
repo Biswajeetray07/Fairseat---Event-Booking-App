@@ -190,7 +190,7 @@ Expired holds are reclaimed by the next buyer in this same step. Check expiry wi
 
 1. The client sends an `Idempotency-Key`. The server stores the key, a hash of the request, a status (`IN_PROGRESS` or `COMPLETED`) and the response. The same key with a different body is rejected. A duplicate that arrives while the first is still running is told to retry shortly.
 2. The server creates one payment per booking, passing its own idempotency key to the provider. Never call the provider inside a database transaction.
-3. **Only a verified webhook confirms a booking.** The browser returning from checkout proves nothing.
+3. **Only a verified webhook, or the provider's answer to our own question, confirms a booking.** The browser returning from checkout proves nothing. It only makes the server ask right away.
 4. In one transaction, the webhook handler records the provider's event ID, locks the seats and then the booking, marks the seats `SOLD`, confirms the booking and creates the tickets. If the event ID already exists, it returns success and does nothing.
 5. If payment arrives late but the seats still belong to this booking, confirm it. If someone else has them, record a refund as due and let a retryable job send it. The refund is saved in the same transaction, and a job that polls Postgres sends it.
 6. A reconciliation job checks with the provider about payments that have been pending too long, in case a webhook never arrived.

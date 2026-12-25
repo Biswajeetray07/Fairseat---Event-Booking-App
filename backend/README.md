@@ -291,6 +291,7 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `GET /api/bookings/:id` | Owner | One booking, with its payment and refunds if it has them |
 | `DELETE /api/bookings/:id` | Owner | Releases unpaid seats early. For a returned ticket, it says no to the offer. |
 | `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
+| `POST /api/bookings/:id/payment/check` | Owner | Asks the payment provider right away whether the booking was paid. Safe to repeat. |
 | `GET /api/tickets` | Signed in | Your tickets, soonest event first |
 | `GET /api/tickets/:id` | Owner | One ticket |
 | `GET /api/tickets/pdf?eventId=` | Signed in | All your tickets for one event in one PDF, with a page for each |
@@ -413,6 +414,7 @@ Changing the password is limited to 10 in 15 minutes per person, and refreshing 
 | Watching the numbers of the rush demo | 1,200 a minute | address |
 | Holding seats | 30 a minute | person |
 | Starting a payment | 30 a minute | person |
+| Checking a payment after coming back | 30 a minute | person |
 | Sharing or claiming a ticket | 30 a minute | person |
 | Looking at a shared ticket | 120 a minute | address |
 | Offering a ticket for return | 30 a minute | person |
@@ -558,15 +560,15 @@ To use Stripe, install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and 
 ### How every payment ends in tickets or a refund
 
 1. The web app asks for a checkout page with a random `Idempotency-Key`. Sending the same key again returns the same answer, and a booking never has more than one payment.
-2. The buyer pays on the provider's page. Coming back from that page proves nothing. After paying, the address has `?checkout=done`, which only changes what the page says while it waits for step 3. The page can be opened until `payBefore`, a minute before the hold runs out.
-3. The provider sends a signed webhook. In one transaction we save its ID, lock the seats, and then either confirm the booking and create the tickets, or save a refund for the full amount. For a [returned ticket](#returning-a-ticket-and-the-waitlist), it locks the ticket and the offer first. A webhook with an ID we already have is ignored.
+2. The buyer pays on the provider's page. Coming back from that page proves nothing. After paying, the address has `?checkout=done`, which makes the page say that it is waiting, and makes our server ask the provider at once whether the money arrived. Only that answer or step 3 counts. The page can be opened until `payBefore`, a minute before the hold runs out.
+3. The provider sends a signed webhook. In one transaction we save its ID, lock the seats, and then either confirm the booking and create the tickets, or save a refund for the full amount. For a [returned ticket](#returning-a-ticket-and-the-waitlist), it locks the ticket and the offer first. A webhook with an ID we already have is ignored. Whichever comes first settles the payment, our own question or the webhook, and the other one changes nothing.
 4. When the hold runs out or the buyer releases the seats, the provider's page is closed, so nobody pays for seats they no longer have.
 5. Someone can still pay in the seconds before the page closes. They get tickets if nobody else has taken the seats, and a refund if somebody has or if they had released them.
 
 Two [background jobs](#background-jobs) run every 10 seconds:
 
 - **Refunds** are sent, and tried again until the provider says that the money was sent back. A refund that is still pending there is not shown as done.
-- **Open payments** are checked with the provider after 2 minutes, in case a webhook never arrived. The checkout pages of holds that are over are closed.
+- **Open payments** are checked with the provider after 2 minutes, in case a webhook never arrived and the buyer never came back. The checkout pages of holds that are over are closed.
 
 The API was [killed at every one of these steps](#crashes-at-every-step-of-a-payment) to check this.
 
