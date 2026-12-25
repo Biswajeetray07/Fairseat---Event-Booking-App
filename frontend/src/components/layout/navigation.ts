@@ -5,19 +5,22 @@ export interface NavigationLink {
   isPage: boolean;
 }
 
-const EVENTS: NavigationLink = { to: "/events", label: "Events", isPage: true };
+/** The links that every list starts with. */
+const SHARED_NAVIGATION: NavigationLink[] = [
+  { to: "/events", label: "Events", isPage: true },
+  { to: "/demo", label: "Live demo", isPage: true },
+];
 
 /** Visitors get the links that explain FairSeat. */
 const GUEST_NAVIGATION: NavigationLink[] = [
-  EVENTS,
-  { to: "/demo", label: "Live demo", isPage: true },
+  ...SHARED_NAVIGATION,
   { to: "/#how-it-works", label: "How it works", isPage: false },
   { to: "/#faq", label: "FAQ", isPage: false },
 ];
 
 /** Signed-in users get the links to their own things in their place. */
 const MEMBER_NAVIGATION: NavigationLink[] = [
-  EVENTS,
+  ...SHARED_NAVIGATION,
   { to: "/bookings", label: "My bookings", isPage: true },
   { to: "/tickets", label: "My tickets", isPage: true },
 ];
@@ -32,13 +35,13 @@ interface Session {
   isLoading: boolean;
 }
 
-/** Until we know whether someone is signed in, only the link that every list has is shown. */
+/** Until we know whether someone is signed in, only the links that every list has are shown. */
 export function navigationFor({ user, isLoading }: Session): NavigationLink[] {
-  if (isLoading) return [EVENTS];
+  if (isLoading) return SHARED_NAVIGATION;
   if (!user) return GUEST_NAVIGATION;
   return user.role === "ORGANIZER" ? ORGANIZER_NAVIGATION : MEMBER_NAVIGATION;
 }
 
 /** How a link in the header bar looks. The page the visitor is on gets a grey background. */
 export const DESKTOP_LINK =
-  "title-4 rounded-lg px-3 py-2 text-ink-secondary transition-colors hover:bg-surface-muted hover:text-ink aria-[current=page]:bg-surface-muted aria-[current=page]:text-ink";
+  "title-4 rounded-lg px-3 py-2 whitespace-nowrap text-ink-secondary transition-colors hover:bg-surface-muted hover:text-ink aria-[current=page]:bg-surface-muted aria-[current=page]:text-ink";
