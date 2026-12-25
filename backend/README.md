@@ -259,9 +259,10 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `GET /api/tickets/:id/return` | Owner | Whether the ticket can be returned, until when, for how much, and how many people are waiting |
 | `POST /api/tickets/:id/return` | Owner | Offers the ticket to the waitlist. Doing it again changes nothing. |
 | `DELETE /api/tickets/:id/return` | Owner | Takes it off offer again |
-| `GET /api/events/:id/waitlist` | Signed in | Your status and how many people are ahead of you |
+| `GET /api/events/:id/waitlist` | Signed in | Your status, how many people are ahead of you, and the ticket that is offered to you, if there is one |
 | `POST /api/events/:id/waitlist` | Signed in | Joins the waitlist. Joining again changes nothing. |
 | `DELETE /api/events/:id/waitlist` | Signed in | Gives up your place |
+| `DELETE /api/return-offers/:id` | Whoever it was offered to | Says no to a returned ticket. Doing it again changes nothing. |
 | `POST /api/webhooks/fake-pay` or `/stripe` | Payment provider | Reports a payment. Must be signed. |
 
 | Error code | Status | Meaning |
@@ -289,6 +290,8 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `RETURNS_CLOSED` | 403 | The event starts in less than 24 hours |
 | `WAITLIST_CLOSED` | 403 | The same, for joining the waitlist |
 | `SEATS_AVAILABLE` | 409 | There are free seats, so there is nothing to wait for |
+| `TICKET_OFFERED` | 409 | The seller cannot take a ticket back while someone is deciding about it |
+| `OFFER_OVER` | 409 | The 10 minutes to decide have run out |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
 
 ## Rush demo endpoints
@@ -370,13 +373,23 @@ The owner creates a link and sends it to a friend. The friend signs in and claim
 
 ### Returning a ticket and the waitlist
 
-**Not finished yet.** People can join the waitlist and offer a ticket for return. Passing the ticket on, the payment for it and the seller's refund are the next two steps. Until then, a ticket on offer simply stays with its owner.
+**Not finished yet.** People can join the waitlist, offer a ticket for return, and get an offer for one. Paying for it and the seller's refund are the next step. Until then, a ticket on offer simply stays with its owner.
 
 - **The owner risks nothing.** A ticket on offer stays theirs, with the same QR code, until someone else has paid for it.
 - **Only the person who paid can return a ticket,** because the refund goes to them. A friend who got it through a link has to share it back first.
 - **A ticket is never shared and on offer at the same time.** Both changes lock the ticket first, so if they arrive together, one of them is refused. A unique index allows only one open offer per ticket.
 - **The waitlist is first come, first served.** Every person has one row per event, so sending many requests does not help. Someone who leaves and joins again starts at the back.
 - **Both close 24 hours before the event.** Nothing has to run at that moment: an offer simply stops counting.
+
+A job on every server hands out the tickets every 5 seconds:
+
+- **One person at a time has 10 minutes to decide.** The ticket goes to whoever has waited longest. It skips the seller, people who said no to this ticket, and people who already have as many tickets as the event allows.
+- **Saying no keeps your place. Letting the time run out does not.** Otherwise someone who is not looking would hold up every returned ticket for 10 minutes. They can join again at the back.
+- **No leader is needed.** A server locks the event while it hands out one of its tickets, and other servers skip that event in the meantime. If a server crashes, the lock ends with its transaction, and the next server carries on. Two unique indexes are the last line of defence: one open offer per ticket, and one per person.
+- **The time ends on its own.** An offer stops counting at `expiresAt`, even if no job is running at that moment.
+- **The seller cannot take the ticket back while someone is deciding.** Taking it back and handing it out both lock the ticket, so only one of them works.
+- **Every offer is sent by email, at least once.** The database remembers which emails are still due, so a crash or a mail server that is down only delays them. If a server crashes right after sending one, the person can get it twice.
+- **The last offer starts 10 minutes before returns close,** so everybody gets the full time.
 
 **Known limit:** the waitlist is only for returned tickets. If someone lets go of seats without paying, they go back on the seat map for everyone. People on the waitlist are not asked first.
 

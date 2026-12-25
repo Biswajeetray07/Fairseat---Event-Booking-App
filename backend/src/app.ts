@@ -15,6 +15,7 @@ import { eventsRouter, organizerEventsRouter } from "./modules/events/events.rou
 import { healthRouter } from "./modules/health/health.routes.js";
 import { metricsRouter } from "./modules/metrics/metrics.routes.js";
 import { paymentsRouter, webhooksRouter } from "./modules/payments/payments.routes.js";
+import { returnOffersRouter } from "./modules/return-offers/return-offers.routes.js";
 import { seatsRouter } from "./modules/seats/seats.routes.js";
 import { ticketReturnsRouter } from "./modules/ticket-returns/ticket-returns.routes.js";
 import {
@@ -52,6 +53,7 @@ app.use("/api/organizer/events", organizerEventsRouter);
 app.use("/api/bookings", bookingsRouter, paymentsRouter);
 app.use("/api/tickets", ticketsRouter, ticketSharingRouter, ticketReturnsRouter);
 app.use("/api/ticket-claims", ticketClaimsRouter);
+app.use("/api/return-offers", returnOffersRouter);
 if (env.DEMO_ENABLED) app.use("/api/demo", demoRouter);
 
 // ─── The web app, if it runs at the same address ───

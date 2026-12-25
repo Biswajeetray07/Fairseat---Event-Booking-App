@@ -25,6 +25,8 @@ import { useSeatPicker } from "../seats/useSeatPicker";
 import { statusAt } from "../waiting-room/turn";
 import { useWaitingRoom } from "../waiting-room/waiting-room.hooks";
 import { WaitingRoomNotice } from "../waiting-room/WaitingRoomNotice";
+import { TicketOffer } from "../waitlist/TicketOffer";
+import { useWaitlistPlace } from "../waitlist/waitlist.hooks";
 import { WaitlistPanel } from "../waitlist/WaitlistPanel";
 import { EventDetails, type SaleState } from "./EventDetails";
 import type { EventDetail } from "./events.types";
@@ -133,6 +135,10 @@ function EventContent({ event }: { event: EventDetail }) {
     !activeHold &&
     !isHolding &&
     (hasToWait ? seatsLeft === "SOLD_OUT" : seatsLeft !== "FREE");
+  // Also while there are free seats, because an offer has to be seen before it runs out
+  const place = useWaitlistPlace(event.id, user !== null && sale === "open").data;
+  const offer =
+    user && place?.offer && Date.parse(place.offer.expiresAt) > serverNow ? place.offer : null;
 
   function holdSeats(): void {
     if (!user) {
@@ -202,9 +208,10 @@ function EventContent({ event }: { event: EventDetail }) {
           )}
         </div>
 
-        <div className="lg:col-span-4">
+        <div className="flex flex-col gap-6 lg:col-span-4">
+          {offer && <TicketOffer eventId={event.id} offer={offer} serverNow={serverNow} />}
           {showWaitlist ? (
-            <WaitlistPanel eventId={event.id} serverNow={serverNow} />
+            !offer && <WaitlistPanel eventId={event.id} serverNow={serverNow} />
           ) : event.waitingRoom && hasToWait && !activeHold && !isHolding ? (
             <WaitingRoomNotice
               eventId={event.id}

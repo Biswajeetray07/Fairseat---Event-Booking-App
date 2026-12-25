@@ -4,7 +4,7 @@ This is the starting point for anyone, human or AI, joining the project. It says
 
 - **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done except for the CDN: search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader).
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** stage 5. Ticket sharing is done. Returns and the waitlist are being built: people can join the waitlist and offer a ticket, and the 10-minute offers and the payment for them come next. Then follow check-in, ticket PDFs, background jobs and crash tests. Hosting comes after it, and the CDN for posters waits until then.
+- **Next step:** stage 5. Ticket sharing is done. Returns and the waitlist are being built: people can join the waitlist, offer a ticket and get a 10-minute offer for one, and the payment for it comes next. Then follow check-in, ticket PDFs, background jobs and crash tests. Hosting comes after it, and the CDN for posters waits until then.
 
 Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
 
@@ -211,7 +211,7 @@ This stops people gaining from speed or repeated requests. It does not stop some
 ### Returning a ticket
 
 1. The owner lists the ticket before a cutoff. They still own it until it sells.
-2. The first person on the waitlist gets a 10-minute offer. If they do not pay, it moves to the next person.
+2. The first person on the waitlist gets a 10-minute offer. If they do not pay, it moves to the next person and they lose their place. If they say no, they keep it.
 3. Once the new buyer has paid, one transaction cancels the old ticket and issues a new one. Only then is the seller refunded.
 4. If nobody buys it before the cutoff, the seller keeps a valid ticket.
 
@@ -257,7 +257,7 @@ Money is stored as whole numbers in the smallest unit (paise or cents), and time
 | `ticket_transfers` | ticket, hash of the claim token, expiry, cancelled at, claimed at, claimed by |
 | `waitlist_entries` | event, user, joined at, status |
 | `ticket_returns` | ticket, seller, status, created at, closed at |
-| `return_offers` (not built yet) | ticket return, user, offer expiry, status |
+| `return_offers` | ticket return, waitlist entry, status, offer expiry, closed at, emailed at, next email at |
 
 Important constraints:
 

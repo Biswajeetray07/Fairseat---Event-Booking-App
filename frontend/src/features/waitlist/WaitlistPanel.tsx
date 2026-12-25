@@ -54,6 +54,12 @@ function OwnPlace({ eventId, serverNow }: WaitlistPanelProps) {
   const isWaiting = place.data.status === "WAITING";
   return (
     <>
+      {place.data.status === "MISSED" && (
+        <FormMessage tone="info">
+          A ticket was offered to you, but the time ran out and you lost your place. You can join
+          again at the back.
+        </FormMessage>
+      )}
       {isWaiting && <FormMessage tone="success">{describePlace(place.data)}</FormMessage>}
       {change.isError && <FormMessage tone="error">{errorMessage(change.error)}</FormMessage>}
       {isWaiting ? (
@@ -94,7 +100,8 @@ export function WaitlistPanel({ eventId, serverNow }: WaitlistPanelProps) {
         </h2>
         <p className="body-6 text-ink-secondary">
           Returned tickets go to the waitlist at their original price, in the order in which people
-          joined. Seats that someone holds without paying come back on the map.
+          joined. When it is your turn, we send you an email and you have 10 minutes to decide.
+          Seats that someone holds without paying come back on the map.
         </p>
       </div>
       {user ? (

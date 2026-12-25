@@ -513,6 +513,8 @@ model TicketTransfer {
 enum WaitlistStatus {
   WAITING
   LEFT
+  /// Let an offer run out. They can join again at the back.
+  MISSED
 }
 
 /// Someone who wants a ticket for a sold out event. First come, first served.
@@ -526,6 +528,8 @@ model WaitlistEntry {
 
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  offers ReturnOffer[]
 
   @@unique([eventId, userId])
   @@index([eventId, status, joinedAt, id])
@@ -553,7 +557,39 @@ model TicketReturn {
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   seller User   @relation(fields: [sellerId], references: [id])
 
+  offers ReturnOffer[]
+
   @@index([ticketId])
   @@index([sellerId])
   @@map("ticket_returns")
+}
+
+enum ReturnOfferStatus {
+  /// They can still decide. Stops counting at expiresAt, even before the job has closed it.
+  OFFERED
+  DECLINED
+  EXPIRED
+}
+
+/// Gives one person from the waitlist 10 minutes to decide about a returned ticket.
+/// Unique indexes in the return_offers migration allow one OFFERED row per return and per person.
+model ReturnOffer {
+  id          String            @id @default(uuid())
+  returnId    String
+  entryId     Int
+  status      ReturnOfferStatus @default(OFFERED)
+  createdAt   DateTime          @default(now()) @db.Timestamptz(3)
+  expiresAt   DateTime          @db.Timestamptz(3)
+  closedAt    DateTime?         @db.Timestamptz(3)
+  /// When the email was sent. Until then, it is tried again at nextEmailAt.
+  emailedAt   DateTime?         @db.Timestamptz(3)
+  nextEmailAt DateTime          @default(now()) @db.Timestamptz(3)
+
+  ticketReturn TicketReturn  @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  entry        WaitlistEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+
+  @@index([returnId])
+  @@index([entryId])
+  @@index([status, expiresAt])
+  @@map("return_offers")
 }

@@ -13,6 +13,8 @@ export type TicketReturnStatusDTO =
 export interface TicketReturnDTO {
   status: TicketReturnStatusDTO;
   closesAt: Date;
+  /** Set while someone from the waitlist is deciding. Until then it cannot be taken back. */
+  offeredUntil: Date | null;
   /** How many people on the event's waitlist could get it. */
   peopleWaiting: number;
   /** The price that was paid, in the smallest unit of the currency (paise for INR). */
@@ -34,9 +36,12 @@ export function toTicketReturnDTO(
   now = new Date(),
 ): TicketReturnDTO {
   const { price, seat, booking } = ticket.bookingSeat;
+  const status = statusOf(ticket, userId, now);
+  const offer = ticket.returns[0]?.offers[0];
   return {
-    status: statusOf(ticket, userId, now),
+    status,
     closesAt: returnsCloseAt(booking.event.startsAt),
+    offeredUntil: status === "LISTED" && offer && offer.expiresAt > now ? offer.expiresAt : null,
     peopleWaiting,
     refundAmount: price,
     currency: seat.tier.currency,

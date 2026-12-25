@@ -1,4 +1,4 @@
-import type { WaitlistStatus } from "../../generated/prisma/client.js";
+import type { Prisma, WaitlistStatus } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 
 export interface WaitlistEntryRecord {
@@ -7,7 +7,7 @@ export interface WaitlistEntryRecord {
 }
 
 export class WaitlistRepository {
-  /** One entry per person. Someone who left before starts again at the back. */
+  /** One entry per person. Someone who was on the list before starts again at the back. */
   async join(eventId: string, userId: string): Promise<void> {
     await prisma.$executeRaw`
       INSERT INTO waitlist_entries AS entry ("eventId", "userId")
@@ -18,8 +18,8 @@ export class WaitlistRepository {
     `;
   }
 
-  async leave(eventId: string, userId: string): Promise<void> {
-    await prisma.waitlistEntry.updateMany({
+  async leave(tx: Prisma.TransactionClient, eventId: string, userId: string): Promise<void> {
+    await tx.waitlistEntry.updateMany({
       where: { eventId, userId },
       data: { status: "LEFT" },
     });

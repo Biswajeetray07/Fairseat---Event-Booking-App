@@ -1,5 +1,6 @@
 import { ConflictError, ForbiddenError, NotFoundError } from "../../errors/app.error.js";
 import { bookingsRepository } from "../bookings/bookings.repository.js";
+import { returnOffersRepository } from "../return-offers/return-offers.repository.js";
 import { ticketSharingRepository } from "../ticket-sharing/ticket-sharing.repository.js";
 import { ticketsRepository } from "../tickets/tickets.repository.js";
 import { waitlistRepository } from "../waitlist/waitlist.repository.js";
@@ -50,11 +51,19 @@ export class TicketReturnsService {
     return this.getOwn(userId, ticketId);
   }
 
-  /** Takes the ticket off offer again. Doing it twice changes nothing. */
+  /**
+   * Takes the ticket off offer again, unless someone is deciding about it right now. Doing it
+   * twice changes nothing.
+   */
   async withdraw(userId: string, ticketId: string): Promise<TicketReturnDTO> {
     await bookingsRepository.transaction(async (tx) => {
       await ticketsRepository.lockOwned(tx, ticketId, userId);
       const now = await bookingsRepository.readClock(tx);
+      if (await returnOffersRepository.hasOpen(tx, ticketId, now)) {
+        throw new ConflictError("Someone is deciding about your ticket. Try again in 10 minutes.", {
+          code: "TICKET_OFFERED",
+        });
+      }
       await ticketReturnsRepository.cancelListed(tx, ticketId, now);
     });
     return this.getOwn(userId, ticketId);

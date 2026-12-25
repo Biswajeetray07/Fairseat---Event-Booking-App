@@ -11,7 +11,14 @@ const TICKET = {
     select: { expiresAt: true },
   },
   /** Set if the owner wants to return it. That stops counting a day before the event. */
-  returns: { where: { status: "LISTED" }, select: { id: true } },
+  returns: {
+    where: { status: "LISTED" },
+    select: {
+      id: true,
+      /** Someone from the waitlist is deciding, unless the time has run out. */
+      offers: { where: { status: "OFFERED" }, select: { expiresAt: true } },
+    },
+  },
   bookingSeat: {
     select: {
       price: true,

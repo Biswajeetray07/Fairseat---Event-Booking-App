@@ -1,12 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RETRY_SAFELY } from "../../lib/retry";
-import { changeWaitlist, fetchWaitlistPlace, type WaitlistAction } from "./waitlist.api";
+import {
+  changeWaitlist,
+  declineOffer,
+  fetchWaitlistPlace,
+  type WaitlistAction,
+} from "./waitlist.api";
 
 // Every key starts with "waitlist", so signing out can remove them all at once.
 const waitlistKey = (eventId: string) => ["waitlist", eventId];
 
-/** People leave now and then, which moves everyone behind them up. */
-const PLACE_REFRESH_MS = 30_000;
+/** An offer lasts 10 minutes, so hearing about it a few seconds late does no harm. */
+const PLACE_REFRESH_MS = 15_000;
+/** While there is an offer, to notice soon that it has ended or was declined in another tab. */
+const OFFER_REFRESH_MS = 5_000;
 
 export function useWaitlistPlace(eventId: string, enabled: boolean) {
   return useQuery({
@@ -14,7 +21,20 @@ export function useWaitlistPlace(eventId: string, enabled: boolean) {
     queryFn: ({ signal }) => fetchWaitlistPlace(eventId, signal),
     enabled,
     staleTime: 0,
-    refetchInterval: ({ state }) => (state.data?.status === "WAITING" ? PLACE_REFRESH_MS : false),
+    refetchInterval: ({ state: { data } }) => {
+      if (data?.status !== "WAITING") return false;
+      return data.offer ? OFFER_REFRESH_MS : PLACE_REFRESH_MS;
+    },
+  });
+}
+
+export function useDeclineOffer(eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...RETRY_SAFELY,
+    mutationFn: declineOffer,
+    // Also after an error, because the offer may have run out in the meantime
+    onSettled: () => queryClient.invalidateQueries({ queryKey: waitlistKey(eventId) }),
   });
 }
 

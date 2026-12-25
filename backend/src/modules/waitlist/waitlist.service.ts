@@ -6,6 +6,7 @@ import {
 } from "../../errors/app.error.js";
 import { bookingsRepository } from "../bookings/bookings.repository.js";
 import { eventsRepository } from "../events/events.repository.js";
+import { returnOffersRepository } from "../return-offers/return-offers.repository.js";
 import { returnsCloseAt } from "../ticket-returns/ticket-returns.schedule.js";
 import { toWaitlistDTO, type WaitlistDTO } from "./waitlist.dto.js";
 import { waitlistRepository } from "./waitlist.repository.js";
@@ -15,26 +16,36 @@ type SaleDetails = NonNullable<Awaited<ReturnType<typeof eventsRepository.findSa
 export class WaitlistService {
   async getOwn(userId: string, eventId: string): Promise<WaitlistDTO> {
     const { startsAt } = await this.findEvent(eventId);
-    return toWaitlistDTO(
-      await waitlistRepository.findOwn(eventId, userId),
-      returnsCloseAt(startsAt),
-    );
+    const [entry, offer] = await Promise.all([
+      waitlistRepository.findOwn(eventId, userId),
+      returnOffersRepository.findOpen(eventId, userId),
+    ]);
+    return toWaitlistDTO(entry, offer, returnsCloseAt(startsAt));
   }
 
   /** First come, first served. Asking again while waiting changes nothing. */
   async join(userId: string, eventId: string): Promise<WaitlistDTO> {
     const event = await this.findEvent(eventId);
-    const entry = await waitlistRepository.findOwn(eventId, userId);
-    if (entry?.status !== "WAITING") {
-      await this.assertCanJoin(userId, eventId, event);
-      await waitlistRepository.join(eventId, userId);
-    }
+    const place = await this.getOwn(userId, eventId);
+    if (place.status === "WAITING") return place;
+
+    await this.assertCanJoin(userId, eventId, event);
+    // The job may not have closed their last offer yet, and that would cost them the new place
+    if (place.status === "MISSED") await returnOffersRepository.closeExpired();
+    await waitlistRepository.join(eventId, userId);
     return this.getOwn(userId, eventId);
   }
 
-  /** Gives up the place. Joining again later starts at the back. */
+  /** Gives up the place, and a ticket that is offered to them right now. */
   async leave(userId: string, eventId: string): Promise<WaitlistDTO> {
-    await waitlistRepository.leave(eventId, userId);
+    await bookingsRepository.transaction(async (tx) => {
+      // Otherwise they could get a new offer in the same moment
+      await returnOffersRepository.lockEvent(tx, eventId);
+      const now = await bookingsRepository.readClock(tx);
+      // The offer before the place, in the same order as when an offer runs out
+      await returnOffersRepository.declineOpen(tx, eventId, userId, now);
+      await waitlistRepository.leave(tx, eventId, userId);
+    });
     return this.getOwn(userId, eventId);
   }
 

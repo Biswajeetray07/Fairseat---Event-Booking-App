@@ -18,6 +18,9 @@ import {
 /** How often a shared ticket is loaded again, to notice that a friend has claimed it. */
 const SHARED_REFRESH_MS = 10_000;
 
+/** How often a ticket on offer is checked, to see if someone is deciding about it. */
+const RETURN_REFRESH_MS = 10_000;
+
 export function useTickets() {
   return useQuery({
     queryKey: ["tickets", "list"],
@@ -64,6 +67,7 @@ export function useTicketReturn(id: string) {
     queryKey: ["tickets", id, "return"],
     queryFn: ({ signal }) => fetchTicketReturn(id, signal),
     staleTime: 0,
+    refetchInterval: ({ state }) => (state.data?.status === "LISTED" ? RETURN_REFRESH_MS : false),
   });
 }
 

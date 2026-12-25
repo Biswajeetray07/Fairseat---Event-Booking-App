@@ -7,6 +7,7 @@ import { prisma } from "./lib/prisma.js";
 import { startRetentionCleanup } from "./lib/retention-cleanup.js";
 import { demoService } from "./modules/demo/demo.service.js";
 import { startPaymentJobs } from "./modules/payments/payments.jobs.js";
+import { startReturnOffers } from "./modules/return-offers/return-offers.jobs.js";
 import { startWaitingRooms } from "./modules/waiting-room/waiting-room.jobs.js";
 import { cache } from "./service/cache/cache.service.js";
 import { pubSub } from "./service/pubsub/pubsub.service.js";
@@ -25,6 +26,7 @@ server.listen(env.PORT, () => {
 
 const stopRetentionCleanup = startRetentionCleanup();
 const stopPaymentJobs = startPaymentJobs();
+const stopReturnOffers = startReturnOffers();
 const stopWaitingRooms = startWaitingRooms();
 
 /** Lets requests that are already running finish, then closes the connections. */
@@ -32,6 +34,7 @@ function shutdown(signal: NodeJS.Signals): void {
   logger.info(`${signal} received, shutting down`);
   stopRetentionCleanup();
   stopPaymentJobs();
+  stopReturnOffers();
   demoService.stop();
   const handedOver = stopWaitingRooms();
   closeEventStreams();

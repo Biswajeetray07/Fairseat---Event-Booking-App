@@ -28,6 +28,8 @@ export interface TicketReturn {
     /** It is too late to return it. */
     | "CLOSED";
   closesAt: string;
+  /** Set while someone from the waitlist is deciding. Until then it cannot be taken back. */
+  offeredUntil: string | null;
   /** Leaves out the owner of the ticket. */
   peopleWaiting: number;
   /** In the smallest unit of the currency (paise for INR). */

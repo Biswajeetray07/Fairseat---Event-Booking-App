@@ -107,6 +107,17 @@ const invariants: Invariant[] = [
         AND (t."ownerId" <> r."sellerId" OR b."userId" <> r."sellerId" OR l.id IS NOT NULL)
     `,
   },
+  {
+    rule: "A returned ticket is only offered to people who are waiting, and never to its seller",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT o.id AS "offerId", r.status AS "returnStatus", w.status AS "waitlistStatus"
+      FROM return_offers o
+      JOIN ticket_returns r ON r.id = o."returnId"
+      JOIN waitlist_entries w ON w.id = o."entryId"
+      WHERE o.status = 'OFFERED' AND o."expiresAt" > now()
+        AND (r.status <> 'LISTED' OR w.status <> 'WAITING' OR w."userId" = r."sellerId")
+    `,
+  },
 ];
 
 try {

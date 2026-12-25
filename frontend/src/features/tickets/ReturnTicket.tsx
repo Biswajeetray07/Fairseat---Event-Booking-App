@@ -3,7 +3,7 @@ import { FormMessage } from "../../components/ui/FormMessage";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { useNow } from "../../hooks/useNow";
 import { errorMessage } from "../../lib/api-errors";
-import { formatDateTime, formatMoney, formatNumber } from "../../lib/format";
+import { formatCountdown, formatDateTime, formatMoney, formatNumber } from "../../lib/format";
 import { useChangeReturn, useTicketReturn } from "./tickets.hooks";
 import type { Ticket, TicketReturn } from "./tickets.types";
 
@@ -41,6 +41,8 @@ export function ReturnTicket({ ticket }: { ticket: Ticket }) {
   const isShared = ticket.share !== null && Date.parse(ticket.share.expiresAt) > now;
   const error = change.error ?? (ticketReturn.data ? null : ticketReturn.error);
   const status = ticketReturn.data?.status;
+  const offeredUntil = ticketReturn.data?.offeredUntil;
+  const decisionTimeLeft = offeredUntil ? Date.parse(offeredUntil) - now : 0;
 
   return (
     <section
@@ -78,10 +80,17 @@ export function ReturnTicket({ ticket }: { ticket: Ticket }) {
           {change.isPending ? "Offering your ticket" : "Offer it to the waitlist"}
         </Button>
       )}
+      {decisionTimeLeft > 0 && (
+        <FormMessage tone="info">
+          Someone from the waitlist is deciding about your ticket. If they do not buy it within{" "}
+          {formatCountdown(decisionTimeLeft)}, it goes to the next person. You cannot take it back
+          while someone is deciding.
+        </FormMessage>
+      )}
       {status === "LISTED" && (
         <Button
           variant="secondary"
-          disabled={change.isPending}
+          disabled={change.isPending || decisionTimeLeft > 0}
           onClick={() => change.mutate("withdraw")}
         >
           {change.isPending ? "Taking it back" : "Keep my ticket"}
