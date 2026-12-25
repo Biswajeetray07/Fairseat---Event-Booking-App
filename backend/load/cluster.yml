@@ -1,0 +1,48 @@
+# Everything "npm run load:cluster" needs. It is a Docker project of its own, with its own network,
+# so the load test can never reach the servers of "npm run cluster:up" or their database.
+name: fairseat-load
+
+x-api: &api
+  image: fairseat-api:local
+  pull_policy: never
+  env_file: ./cluster.env
+  environment:
+    NODE_ENV: production
+    PORT: 4000
+    TRUST_PROXY: 1
+    DATABASE_URL: postgresql://postgres:local-only@pgbouncer:6432/fairseat
+    REDIS_URL: redis://redis:6379
+  healthcheck:
+    test:
+      [
+        "CMD",
+        "node",
+        "-e",
+        'fetch("http://localhost:4000/healthz").then((res) => process.exit(res.ok ? 0 : 1), () => process.exit(1))',
+      ]
+    interval: 30s
+    start_period: 60s
+    start_interval: 1s
+
+services:
+  load-db:
+    extends: { file: ../../docker-compose.yml, service: load-db }
+
+  pgbouncer:
+    extends: { file: ../../docker-compose.yml, service: pgbouncer }
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", ""]
+
+  api-1: *api
+  api-2: *api
+  api-3: *api
+
+  # The same settings as in "npm run cluster:up"
+  nginx:
+    image: nginx:1.28-alpine
+    volumes:
+      - ../../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "127.0.0.1:4300:80"

@@ -25,7 +25,13 @@ export default defineConfig(
     // These scripts run in k6, which provides its own globals
     files: ["load/**/*.js"],
     languageOptions: {
-      globals: { __ENV: "readonly", __ITER: "readonly", __VU: "readonly", open: "readonly" },
+      globals: {
+        __ENV: "readonly",
+        __ITER: "readonly",
+        __VU: "readonly",
+        console: "readonly",
+        open: "readonly",
+      },
     },
   },
 );

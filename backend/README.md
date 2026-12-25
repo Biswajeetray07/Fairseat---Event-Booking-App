@@ -37,7 +37,7 @@ This builds the API as a Docker image and starts it three times, with Nginx in f
 - **See who answers:** every response has an `X-Served-By` header, and `docker compose logs -f nginx` shows the server for each request.
 - **Stop one:** `docker compose stop api-2` lets it finish its requests first. `docker compose kill api-2` is like a crash. `docker compose start api-2` brings it back.
 
-Nginx sends requests to the servers in turn. If it cannot reach one, the next server gets the request. If a server crashes in the middle of a `POST`, the visitor gets an error, because Nginx cannot know if it was already carried out. Holding the same seats again is safe, and so is a payment with the same `Idempotency-Key`.
+Nginx sends requests to the servers in turn. If it cannot reach one, the next server gets the request. If a server crashes in the middle of a `POST`, the browser gets an error, because Nginx cannot know if it was already carried out. Holding the same seats again is safe, and so are releasing them and a payment with the same `Idempotency-Key`. The web app therefore repeats these three by itself, up to 3 times, before it shows an error.
 
 Rate limits are still counted by each server for itself, so three servers together allow up to three times as much.
 
@@ -293,6 +293,14 @@ npm run check:invariants      # looks for double bookings in the database
 
 Prepare again before every run. It deletes only the accounts and events of earlier load tests.
 
+To compare one API server with three, and to crash one during the rush:
+
+```sh
+npm run load:cluster          # 1,000 buyers. Use "-- 200" for a quick try.
+```
+
+It starts its own temporary Nginx, API servers, Redis, PgBouncer and Postgres in Docker. Stop `cluster:up` first, so they do not compete for memory. A buyer who gets an error asks again, as the web app does.
+
 To time event searches, which needs only Docker:
 
 ```sh
@@ -327,6 +335,26 @@ What broke on the way there:
 |---|---|---|
 | 757 of 1,000 buyers could not connect | Windows lets only about 230 new connections wait at once. An empty server had the same limit. | Buyers in the test open the event page first, as real ones do, so they are already connected when the sale starts. |
 | 1 of 1,000 requests was cut off | The API closed connections after 5 idle seconds, which can happen just as a request arrives | The API keeps idle connections open for 65 seconds, longer than load balancers usually do |
+
+### One server, three servers, and a crash
+
+`npm run load:cluster` on the same laptop, with 1,000 buyers for 1 seat. Nginx, the API servers, Redis, PgBouncer and PostgreSQL ran in Docker, and k6 ran next to it on Windows. Each server had up to 10 connections to PgBouncer, which shared at most 20 real ones. Both sizes had a warm-up round that does not count.
+
+| API servers | Got the seat | Told it was taken | Had to ask again | 95% answered within | Processor time: API | Processor time: PostgreSQL |
+|---|---|---|---|---|---|---|
+| 1 | 1 | 999 | 0 | 5.3 s | 9.2 s | 3.5 s |
+| 1 | 1 | 999 | 0 | 4.9 s | 8.6 s | 3.2 s |
+| 3 | 1 | 999 | 0 | 2.6 s | 14.8 s | 4.1 s |
+| 3 | 1 | 999 | 0 | 2.6 s | 13.7 s | 4.0 s |
+| 3, and one is killed after 1.1 s | 1 | 999 | 334 | 3.7 s | not measured | not measured |
+
+The invariant check found no problems after any round.
+
+- **Three servers were about 1.9 times as fast**, not 3 times. Everything shares one processor, and together the servers used about 1.6 times as much processor time for the same work. Most of the work is in the API and not in PostgreSQL.
+- **The crash cost 334 buyers an error (502).** That is the third of the requests that the killed server was working on. Nginx does not send them to another server, because it cannot know if the booking was already saved. In this test, each of these buyers asked again after about a second and got a proper answer. That is safe, because asking for the same seats again returns the same booking.
+- **A cold server struggles.** In the warm-up round with one server, which had just started, 51 buyers first got a 504, because Nginx could not connect to it within 2 seconds. They got an answer when they asked again. It did not happen in any other round with 1,000 buyers.
+
+These times cannot be compared with the table above, where the API ran directly on Windows, in development mode and without Nginx and PgBouncer.
 
 ### Row locks compared with optimistic locking
 

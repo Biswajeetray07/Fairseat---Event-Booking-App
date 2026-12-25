@@ -1,0 +1,75 @@
+import { exec, execSync } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
+
+// Starts and stops the servers in cluster.yml.
+
+const COMPOSE = "docker compose -f load/cluster.yml --profile load";
+const API_SERVERS = ["api-1", "api-2", "api-3"];
+
+const execAsync = promisify(exec);
+
+function run(command: string): void {
+  execSync(command, { stdio: "inherit" });
+}
+
+export function removeCluster(): void {
+  run(`${COMPOSE} down --volumes`);
+}
+
+/** Starts everything that the API servers need, but no API server yet. */
+export function startServices(): void {
+  removeCluster();
+  run("docker build -t fairseat-api:local .");
+  run(`${COMPOSE} up -d --wait load-db pgbouncer redis`);
+  run("npx prisma migrate deploy");
+}
+
+/** Makes sure that this many API servers are running, and that Nginx uses all of them. */
+export async function useServers(count: number, baseUrl: string): Promise<void> {
+  run(`${COMPOSE} up -d --wait ${API_SERVERS.slice(0, count).join(" ")} nginx`);
+  // It then looks for the servers again right away
+  run(`${COMPOSE} restart nginx`);
+
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    if ((await findAnsweringServers(count * 3, baseUrl)) === count) return;
+    await sleep(500);
+  }
+  throw new Error(`Nginx does not use ${count} servers`);
+}
+
+/** Nginx says in a header which server answered. Returns 0 if any request failed. */
+async function findAnsweringServers(requestCount: number, baseUrl: string): Promise<number> {
+  const servers = new Set<string | null>();
+  for (let request = 0; request < requestCount; request += 1) {
+    const res = await fetch(`${baseUrl}/healthz`).catch(() => null);
+    if (!res?.ok) return 0;
+    servers.add(res.headers.get("x-served-by"));
+  }
+  return servers.size;
+}
+
+/** Prepares it now, so that the crash itself takes as little time as possible. */
+export async function prepareCrash(server: string): Promise<() => Promise<void>> {
+  const { stdout } = await execAsync(`${COMPOSE} ps --quiet ${server}`);
+  const id = stdout.trim();
+  if (!id) throw new Error(`${server} is not running`);
+
+  // Not a normal stop: the server gets no chance to finish anything
+  return async () => {
+    await execAsync(`docker kill ${id}`);
+  };
+}
+
+/** How many seconds of processor time these containers have used since they started. */
+export async function readCpuSeconds(services: string[]): Promise<number> {
+  const seconds = await Promise.all(
+    services.map(async (service) => {
+      const { stdout } = await execAsync(
+        `${COMPOSE} exec -T ${service} cat /sys/fs/cgroup/cpu.stat`,
+      );
+      return Number(/usage_usec (\d+)/.exec(stdout)?.[1]) / 1_000_000;
+    }),
+  );
+  return seconds.reduce((sum, value) => sum + value, 0);
+}
