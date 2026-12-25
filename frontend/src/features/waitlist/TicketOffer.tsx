@@ -1,8 +1,9 @@
+import { useNavigate } from "react-router";
 import { Button } from "../../components/ui/Button";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { errorMessage } from "../../lib/api-errors";
 import { formatCountdown, formatMoney } from "../../lib/format";
-import { useDeclineOffer } from "./waitlist.hooks";
+import { useBuyOffer, useDeclineOffer } from "./waitlist.hooks";
 import type { ReturnOffer } from "./waitlist.types";
 
 interface TicketOfferProps {
@@ -13,7 +14,21 @@ interface TicketOfferProps {
 
 /** A returned ticket that this person can have, until the time runs out. */
 export function TicketOffer({ eventId, offer, serverNow }: TicketOfferProps) {
+  const navigate = useNavigate();
+  const buy = useBuyOffer(eventId);
   const decline = useDeclineOffer(eventId);
+  const isBusy = buy.isPending || decline.isPending;
+  const error = buy.error ?? decline.error;
+
+  function openBooking(): void {
+    decline.reset();
+    buy.mutate(offer.id, { onSuccess: ({ id }) => void navigate(`/bookings/${id}`) });
+  }
+
+  function passOn(): void {
+    buy.reset();
+    decline.mutate(offer.id);
+  }
 
   return (
     <aside
@@ -29,7 +44,7 @@ export function TicketOffer({ eventId, offer, serverNow }: TicketOfferProps) {
             <span role="timer" className="body-4 text-ink tabular-nums">
               {formatCountdown(Date.parse(offer.expiresAt) - serverNow)}
             </span>{" "}
-            left to decide
+            left to buy it
           </p>
         </div>
         <p className="body-6 text-ink-secondary">
@@ -50,17 +65,17 @@ export function TicketOffer({ eventId, offer, serverNow }: TicketOfferProps) {
         <span className="body-1 tabular-nums">{formatMoney(offer.price, offer.currency)}</span>
       </div>
 
-      <FormMessage tone="info">
-        You cannot pay for returned tickets yet. We are still building that part.
-      </FormMessage>
-      {decline.isError && <FormMessage tone="error">{errorMessage(decline.error)}</FormMessage>}
+      {error && <FormMessage tone="error">{errorMessage(error)}</FormMessage>}
 
       <div className="flex flex-col gap-2">
-        <Button
-          variant="secondary"
-          disabled={decline.isPending}
-          onClick={() => decline.mutate(offer.id)}
-        >
+        <Button disabled={isBusy} onClick={openBooking}>
+          {buy.isPending
+            ? "Opening your booking"
+            : offer.bookingId
+              ? "Go to your booking"
+              : "Buy this ticket"}
+        </Button>
+        <Button variant="secondary" disabled={isBusy} onClick={passOn}>
           {decline.isPending ? "Passing it on" : "I do not want this ticket"}
         </Button>
         <p className="caption-2 text-ink-tertiary">

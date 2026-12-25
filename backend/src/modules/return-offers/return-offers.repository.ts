@@ -1,4 +1,8 @@
-import { Prisma, type ReturnOfferStatus } from "../../generated/prisma/client.js";
+import {
+  Prisma,
+  type ReturnOfferStatus,
+  type TicketReturnStatus,
+} from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { CLOSES_BEFORE_EVENT_MS } from "../ticket-returns/ticket-returns.schedule.js";
 import {
@@ -9,6 +13,20 @@ import {
 } from "./return-offers.constants.js";
 
 type Tx = Prisma.TransactionClient;
+
+/** An offer that cannot change until the transaction ends. */
+export interface LockedOffer {
+  id: string;
+  status: ReturnOfferStatus;
+  expiresAt: Date;
+  bookingId: string | null;
+  entryId: number;
+  returnId: string;
+  returnStatus: TicketReturnStatus;
+  ticketId: string;
+  /** When the event starts. */
+  startsAt: Date;
+}
 
 export interface FreeReturn {
   returnId: string;
@@ -31,6 +49,7 @@ const SEAT = {
 const OPEN_OFFER = {
   id: true,
   expiresAt: true,
+  bookingId: true,
   ticketReturn: { select: { ticket: { select: { bookingSeat: { select: SEAT } } } } },
 } satisfies Prisma.ReturnOfferSelect;
 
@@ -121,8 +140,8 @@ export class ReturnOffersRepository {
 
   /**
    * Ends the offers that ran out. Whoever let one run out loses their place, because the next
-   * ticket would most likely wait 10 minutes for them again. One statement does both, so a crash
-   * cannot leave it half done.
+   * ticket would most likely wait 10 minutes for them again. One statement does all of it, so a
+   * crash cannot leave it half done.
    */
   async closeExpired(): Promise<void> {
     await prisma.$executeRaw`
@@ -136,7 +155,12 @@ export class ReturnOffersRepository {
         SET status = 'EXPIRED', "closedAt" = clock_timestamp()
         FROM due
         WHERE o.id = due.id
-        RETURNING o."entryId"
+        RETURNING o."entryId", o."bookingId"
+      ), unpaid AS (
+        UPDATE bookings b
+        SET status = 'EXPIRED', "updatedAt" = clock_timestamp()
+        FROM ended
+        WHERE b.id = ended."bookingId" AND b.status = 'PENDING'
       )
       UPDATE waitlist_entries w
       SET status = 'MISSED'
@@ -187,30 +211,76 @@ export class ReturnOffersRepository {
   }
 
   /** Null if there is no such offer, or if it was made to someone else. */
-  async findOwnStatus(id: string, userId: string): Promise<ReturnOfferStatus | null> {
-    const offer = await prisma.returnOffer.findFirst({
+  async findOwn(id: string, userId: string) {
+    return prisma.returnOffer.findFirst({
       where: { id, entry: { userId } },
-      select: { status: true },
+      select: {
+        status: true,
+        entry: { select: { event: { select: { id: true, ticketLimit: true } } } },
+        ticketReturn: {
+          select: {
+            ticket: { select: { bookingSeat: { select: { seatId: true, price: true } } } },
+          },
+        },
+      },
     });
-    return offer?.status ?? null;
   }
 
-  /** False if the offer was over already. */
-  async decline(id: string): Promise<boolean> {
-    const declined = await prisma.$executeRaw`
+  /** Waits until nobody else is changing this offer, then returns it as it is now. */
+  async lock(tx: Tx, id: string): Promise<LockedOffer> {
+    const [offer] = await tx.$queryRaw<LockedOffer[]>`
+      SELECT o.id, o.status, o."expiresAt", o."bookingId", o."entryId", o."returnId",
+             r.status AS "returnStatus", r."ticketId", ev."startsAt"
+      FROM return_offers o
+      JOIN ticket_returns r ON r.id = o."returnId"
+      JOIN waitlist_entries w ON w.id = o."entryId"
+      JOIN events ev ON ev.id = w."eventId"
+      WHERE o.id = ${id}
+      FOR UPDATE OF o
+    `;
+    return offer;
+  }
+
+  async setBooking(tx: Tx, id: string, bookingId: string): Promise<void> {
+    await tx.returnOffer.update({ where: { id }, data: { bookingId } });
+  }
+
+  /** Ends everything around the sale. They have their ticket, so they leave the waitlist. */
+  async markBought(tx: Tx, { id, returnId, entryId }: LockedOffer, now: Date): Promise<void> {
+    await tx.returnOffer.update({ where: { id }, data: { status: "BOUGHT", closedAt: now } });
+    await tx.ticketReturn.update({
+      where: { id: returnId },
+      data: { status: "SOLD", closedAt: now },
+    });
+    await tx.waitlistEntry.update({ where: { id: entryId }, data: { status: "LEFT" } });
+  }
+
+  /** Null if the offer was over already. Otherwise it says which booking has to end with it. */
+  async decline(tx: Tx, id: string): Promise<{ bookingId: string | null } | null> {
+    const [declined] = await tx.$queryRaw<{ bookingId: string | null }[]>`
       UPDATE return_offers
       SET status = 'DECLINED', "closedAt" = clock_timestamp()
       WHERE id = ${id} AND status = 'OFFERED' AND "expiresAt" > clock_timestamp()
+      RETURNING "bookingId"
     `;
-    return declined > 0;
+    return declined ?? null;
   }
 
   /** For someone who leaves the waitlist. The caller must hold the lock on the event. */
-  async declineOpen(tx: Tx, eventId: string, userId: string, now: Date): Promise<void> {
-    await tx.returnOffer.updateMany({
-      where: { status: "OFFERED", entry: { eventId, userId } },
-      data: { status: "DECLINED", closedAt: now },
-    });
+  async declineOpen(
+    tx: Tx,
+    eventId: string,
+    userId: string,
+  ): Promise<{ bookingId: string | null } | null> {
+    const [declined] = await tx.$queryRaw<{ bookingId: string | null }[]>`
+      UPDATE return_offers o
+      SET status = 'DECLINED', "closedAt" = clock_timestamp()
+      FROM waitlist_entries w
+      WHERE w.id = o."entryId" AND w."eventId" = ${eventId} AND w."userId" = ${userId}
+        AND o.status = 'OFFERED'
+      RETURNING o."bookingId"
+    `;
+    return declined ?? null;
   }
 
   /** Whether someone is deciding about this ticket. The caller must hold the lock on it. */

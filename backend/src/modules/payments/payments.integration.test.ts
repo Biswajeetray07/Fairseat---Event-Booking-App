@@ -147,7 +147,7 @@ async function expireHold(bookingId: string): Promise<void> {
 
 /** Makes the next run of the refund job try this one again without waiting. */
 async function makeRefundDue(paymentId: string): Promise<void> {
-  await prisma.refund.update({
+  await prisma.refund.updateMany({
     where: { paymentId },
     data: { nextAttemptAt: new Date(Date.now() - 60_000) },
   });
@@ -557,7 +557,7 @@ describe("refunds", { timeout: 60_000 }, () => {
     expect((await getBooking(bookingId, buyer)).payment.refund.status).toBe("SUCCEEDED");
 
     // As if we crashed after the provider refunded it, but before we saved that
-    await prisma.refund.update({
+    await prisma.refund.updateMany({
       where: { paymentId: payment.paymentId },
       data: { status: "SENDING" },
     });

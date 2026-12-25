@@ -247,8 +247,8 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `GET /api/events/:id/seats/stream` | Anyone | The same, and then every change as it happens |
 | `POST /api/events/:id/holds` | Signed in | Holds seats for 10 minutes: `{ "seatIds": [101, 102] }`. All of them or none. |
 | `GET /api/bookings?eventId=` | Signed in | Your latest 50 bookings, newest first. `eventId` is optional. |
-| `GET /api/bookings/:id` | Owner | One booking, with its payment and refund if it has them |
-| `DELETE /api/bookings/:id` | Owner | Releases unpaid seats early |
+| `GET /api/bookings/:id` | Owner | One booking, with its payment and refunds if it has them |
+| `DELETE /api/bookings/:id` | Owner | Releases unpaid seats early. For a returned ticket, it says no to the offer. |
 | `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
 | `GET /api/tickets` | Signed in | Your tickets, soonest event first |
 | `GET /api/tickets/:id` | Owner | One ticket |
@@ -262,6 +262,7 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `GET /api/events/:id/waitlist` | Signed in | Your status, how many people are ahead of you, and the ticket that is offered to you, if there is one |
 | `POST /api/events/:id/waitlist` | Signed in | Joins the waitlist. Joining again changes nothing. |
 | `DELETE /api/events/:id/waitlist` | Signed in | Gives up your place |
+| `POST /api/return-offers/:id/booking` | Whoever it was offered to | Creates the booking to pay for, which ends together with the offer. Doing it again returns the same one. |
 | `DELETE /api/return-offers/:id` | Whoever it was offered to | Says no to a returned ticket. Doing it again changes nothing. |
 | `POST /api/webhooks/fake-pay` or `/stripe` | Payment provider | Reports a payment. Must be signed. |
 
@@ -290,8 +291,8 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `RETURNS_CLOSED` | 403 | The event starts in less than 24 hours |
 | `WAITLIST_CLOSED` | 403 | The same, for joining the waitlist |
 | `SEATS_AVAILABLE` | 409 | There are free seats, so there is nothing to wait for |
-| `TICKET_OFFERED` | 409 | The seller cannot take a ticket back while someone is deciding about it |
-| `OFFER_OVER` | 409 | The 10 minutes to decide have run out |
+| `TICKET_OFFERED` | 409 | The seller cannot take a ticket back while someone else can buy it |
+| `OFFER_OVER` | 409 | The 10 minutes to buy the ticket have run out, or it was passed on |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
 
 ## Rush demo endpoints
@@ -373,8 +374,6 @@ The owner creates a link and sends it to a friend. The friend signs in and claim
 
 ### Returning a ticket and the waitlist
 
-**Not finished yet.** People can join the waitlist, offer a ticket for return, and get an offer for one. Paying for it and the seller's refund are the next step. Until then, a ticket on offer simply stays with its owner.
-
 - **The owner risks nothing.** A ticket on offer stays theirs, with the same QR code, until someone else has paid for it.
 - **Only the person who paid can return a ticket,** because the refund goes to them. A friend who got it through a link has to share it back first.
 - **A ticket is never shared and on offer at the same time.** Both changes lock the ticket first, so if they arrive together, one of them is refused. A unique index allows only one open offer per ticket.
@@ -383,15 +382,26 @@ The owner creates a link and sends it to a friend. The friend signs in and claim
 
 A job on every server hands out the tickets every 5 seconds:
 
-- **One person at a time has 10 minutes to decide.** The ticket goes to whoever has waited longest. It skips the seller, people who said no to this ticket, and people who already have as many tickets as the event allows.
+- **One person at a time has 10 minutes to buy it.** The ticket goes to whoever has waited longest. It skips the seller, people who said no to this ticket, and people who already have as many tickets as the event allows.
 - **Saying no keeps your place. Letting the time run out does not.** Otherwise someone who is not looking would hold up every returned ticket for 10 minutes. They can join again at the back.
 - **No leader is needed.** A server locks the event while it hands out one of its tickets, and other servers skip that event in the meantime. If a server crashes, the lock ends with its transaction, and the next server carries on. Two unique indexes are the last line of defence: one open offer per ticket, and one per person.
 - **The time ends on its own.** An offer stops counting at `expiresAt`, even if no job is running at that moment.
-- **The seller cannot take the ticket back while someone is deciding.** Taking it back and handing it out both lock the ticket, so only one of them works.
+- **The seller cannot take the ticket back while someone can buy it.** Taking it back and handing it out both lock the ticket, so only one of them works.
 - **Every offer is sent by email, at least once.** The database remembers which emails are still due, so a crash or a mail server that is down only delays them. If a server crashes right after sending one, the person can get it twice.
 - **The last offer starts 10 minutes before returns close,** so everybody gets the full time.
 
-**Known limit:** the waitlist is only for returned tickets. If someone lets go of seats without paying, they go back on the seat map for everyone. People on the waitlist are not asked first.
+Buying the ticket works like any other booking, with the same payment page and the same webhook. The difference is that the seat stays with the seller until the money has arrived:
+
+- **The swap is one transaction.** It ends the seller's ticket, moves the seat to the buyer's booking, creates a new ticket with a new QR code, and saves that we owe the seller their money. A crash leaves either all of it or nothing, so the seat always has exactly one valid ticket.
+- **The seller gets back what they paid for that seat.** The job for refunds sends it. A booking with several tickets can have one refund for each of them, and a unique index allows only one per ticket.
+- **The offer decides, not the clock of the payment page.** An offer that ran out is closed within seconds. If a payment is confirmed after that, after the seller took the ticket back, or after returns have closed, the buyer gets a full refund and the seller keeps the ticket.
+- **These bookings do not count as one of the 3 unpaid holds,** because nobody can choose to be offered a ticket. The ticket limit still applies.
+- **`npm run check:invariants` checks the result:** one valid ticket for each sold seat, a refund for each ticket that was sold on and for no other, and nobody gets back more than they paid.
+
+**Known limits:**
+
+- The seller does not get an email when the ticket is sold. They see the refund in their booking.
+- The waitlist is only for returned tickets. If someone lets go of seats without paying, they go back on the seat map for everyone. People on the waitlist are not asked first.
 
 ### How a double booking is prevented
 
@@ -405,7 +415,7 @@ Before that, requests for the same seat take turns inside each API server (`book
 
 If the code ever gets this wrong, a unique index in PostgreSQL still refuses a second active booking for a seat.
 
-Every transaction that changes seats takes its locks in the same order: buyer, seats, bookings, payments. Otherwise two of them could wait for each other forever.
+Every transaction that changes seats takes its locks in the same order: buyer, ticket, return offer, seats, bookings, payments. Otherwise two of them could wait for each other forever.
 
 ### Payment providers
 
@@ -420,7 +430,7 @@ To use Stripe, install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and 
 
 1. The web app asks for a checkout page with a random `Idempotency-Key`. Sending the same key again returns the same answer, and a booking never has more than one payment.
 2. The buyer pays on the provider's page. Coming back from that page proves nothing.
-3. The provider sends a signed webhook. In one transaction we save its ID, lock the seats, and then either confirm the booking and create the tickets, or save a refund for the full amount. A webhook with an ID we already have is ignored.
+3. The provider sends a signed webhook. In one transaction we save its ID, lock the seats, and then either confirm the booking and create the tickets, or save a refund for the full amount. For a [returned ticket](#returning-a-ticket-and-the-waitlist), it locks the ticket and the offer first. A webhook with an ID we already have is ignored.
 4. When the hold runs out or the buyer releases the seats, the provider's page is closed, so nobody pays for seats they no longer have.
 5. Someone can still pay in the seconds before the page closes. They get tickets if nobody else has taken the seats, and a refund if somebody has or if they had released them.
 

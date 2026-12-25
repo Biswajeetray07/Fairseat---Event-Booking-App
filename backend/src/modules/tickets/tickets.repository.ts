@@ -51,11 +51,22 @@ export interface LockedTicket {
   startsAt: Date;
 }
 
+interface SoldTicket {
+  bookingSeatId: string;
+  seatId: number;
+  price: number;
+  /** The payment that the seller's money is in. */
+  paymentId: string | null;
+}
+
 export class TicketsRepository {
   // ─── Locks ─────────────────────────────────────────────────────────────────
   // Everything that changes a ticket, its link or its return has to lock the ticket first.
 
-  /** Waits until nobody else is changing this ticket, then returns it as it is now. */
+  /**
+   * Waits until nobody else is changing this ticket, then returns it as it is now. Null if it
+   * was returned, because nothing can happen to it after that.
+   */
   async lock(tx: Prisma.TransactionClient, id: string): Promise<LockedTicket | null> {
     const [ticket] = await tx.$queryRaw<LockedTicket[]>`
       SELECT t.id, t."ownerId", b."userId" AS "buyerId", t."qrVersion", e."startsAt"
@@ -63,7 +74,7 @@ export class TicketsRepository {
       JOIN booking_seats bs ON bs.id = t."bookingSeatId"
       JOIN bookings b ON b.id = bs."bookingId"
       JOIN events e ON e.id = b."eventId"
-      WHERE t.id = ${id}
+      WHERE t.id = ${id} AND t.status = 'VALID'
       FOR UPDATE OF t
     `;
     return ticket ?? null;
@@ -103,10 +114,43 @@ export class TicketsRepository {
     });
   }
 
+  /** Ends a ticket that someone else has bought. Returns what is needed to move the seat. */
+  async markReturned(
+    tx: Prisma.TransactionClient,
+    ticketId: string,
+    now: Date,
+  ): Promise<SoldTicket> {
+    const { ownerId, qrVersion, bookingSeat } = await tx.ticket.update({
+      where: { id: ticketId },
+      data: { status: "RETURNED" },
+      select: {
+        ownerId: true,
+        qrVersion: true,
+        bookingSeat: {
+          select: {
+            id: true,
+            seatId: true,
+            price: true,
+            booking: { select: { payment: { select: { id: true } } } },
+          },
+        },
+      },
+    });
+    await tx.ticketHistoryEntry.create({
+      data: { ticketId, change: "RETURNED", userId: ownerId, qrVersion, createdAt: now },
+    });
+    return {
+      bookingSeatId: bookingSeat.id,
+      seatId: bookingSeat.seatId,
+      price: bookingSeat.price,
+      paymentId: bookingSeat.booking.payment?.id ?? null,
+    };
+  }
+
   /** Soonest event first, and seat by seat within an event. */
   async findByOwner(ownerId: string): Promise<TicketRecord[]> {
     return prisma.ticket.findMany({
-      where: { ownerId },
+      where: { ownerId, status: "VALID" },
       orderBy: [
         { bookingSeat: { booking: { event: { startsAt: "asc" } } } },
         { bookingSeat: { seatId: "asc" } },
@@ -117,7 +161,7 @@ export class TicketsRepository {
 
   /** Includes the owner in the query, so nobody can read another person's ticket. */
   async findOwned(id: string, ownerId: string): Promise<TicketRecord | null> {
-    return prisma.ticket.findFirst({ where: { id, ownerId }, select: TICKET });
+    return prisma.ticket.findFirst({ where: { id, ownerId, status: "VALID" }, select: TICKET });
   }
 }
 

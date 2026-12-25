@@ -21,7 +21,7 @@ export function ticketOfferEmail(offer: TicketOfferEmail) {
   const minutes = minutesLeft === 1 ? "1 minute" : `${minutesLeft} minutes`;
   const intro = `Someone returned a ticket for ${eventTitle}, and you are next on the waitlist.`;
   const ticket = `${seat}, for ${formatPrice(offer.price, offer.currency)}`;
-  const deadline = `You have about ${minutes} to decide. After that, it goes to the next person and you lose your place on the waitlist.`;
+  const deadline = `You have about ${minutes} to buy it. After that, it goes to the next person and you lose your place on the waitlist.`;
   const note = "If you do not want it, say no on the page of the event. You then keep your place.";
 
   const text = [`Hi ${name},`, intro, ticket, deadline, eventUrl, note, "FairSeat"].join("\n\n");

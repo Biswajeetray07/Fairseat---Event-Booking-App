@@ -112,7 +112,7 @@ export function TicketPage() {
           <StateMessage
             icon={TicketIcon}
             title="This ticket is not in your account"
-            description="If you shared it, your friend has claimed it. Otherwise the link may be wrong, or the ticket may belong to another account."
+            description="If you shared it, your friend has claimed it. If you returned it, someone has bought it, and your booking shows the refund. Otherwise the link may be wrong, or the ticket may belong to another account."
             action={<ButtonLink to="/tickets">See your tickets</ButtonLink>}
           />
         ) : (

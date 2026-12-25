@@ -13,7 +13,7 @@ import type { Booking } from "./bookings.types";
 // Every key starts with "bookings", so signing out can remove them all at once.
 const LISTS = ["bookings", "list"];
 
-function bookingQuery(id: string) {
+export function bookingQuery(id: string) {
   return queryOptions({
     queryKey: ["bookings", id],
     queryFn: ({ signal }) => fetchBooking(id, signal),
@@ -30,8 +30,8 @@ function pollInterval(booking: Booking | undefined, isWaitingForPayment: boolean
 
   const isUndecided = payment.status === "CREATED" || payment.status === "PENDING";
   if (isUndecided) return isWaitingForPayment ? 2_000 : 10_000;
-  if (payment.refund && payment.refund.status !== "SUCCEEDED") return 5_000;
-  return false;
+  const refunds = [payment.refund, ...booking.seats.map((seat) => seat.refund)];
+  return refunds.some((refund) => refund && refund.status !== "SUCCEEDED") ? 5_000 : false;
 }
 
 /** `isWaitingForPayment` is true once the buyer has been to the payment page. */
@@ -79,6 +79,8 @@ export function useReleaseBooking(id: string) {
     onSuccess: (booking) => {
       queryClient.setQueryData(bookingQuery(id).queryKey, booking);
       void queryClient.invalidateQueries({ queryKey: LISTS });
+      // It may have been a ticket that was offered to them
+      void queryClient.invalidateQueries({ queryKey: ["waitlist", booking.event.id] });
     },
   });
 }

@@ -20,6 +20,8 @@ const BOOKING_DETAIL = {
           tier: { select: { name: true, currency: true } },
         },
       },
+      /** Set once the ticket was returned and someone else has bought it. */
+      ticket: { select: { refund: { select: { status: true, amount: true } } } },
     },
     orderBy: { seatId: "asc" },
   },
@@ -27,9 +29,13 @@ const BOOKING_DETAIL = {
     select: {
       status: true,
       checkoutUrl: true,
-      refund: { select: { status: true, amount: true, reason: true } },
+      refunds: {
+        where: { ticketId: null },
+        select: { status: true, amount: true, reason: true },
+      },
     },
   },
+  returnOffer: { select: { id: true } },
 } satisfies Prisma.BookingSelect;
 
 export type BookingRecord = Prisma.BookingGetPayload<{ select: typeof BOOKING_DETAIL }>;
@@ -42,10 +48,27 @@ export interface LockedSeat {
   price: number;
 }
 
+interface PendingBooking {
+  id: string;
+  seatIds: number[];
+  expiresAt: Date;
+  /** The seat still belongs to the seller, so this booking does not hold it. */
+  isReturnedTicket: boolean;
+}
+
 interface NewHold {
   userId: string;
   eventId: string;
   seats: LockedSeat[];
+  now: Date;
+  expiresAt: Date;
+}
+
+interface NewReservation {
+  userId: string;
+  eventId: string;
+  seatId: number;
+  price: number;
   now: Date;
   expiresAt: Date;
 }
@@ -69,7 +92,8 @@ const FREE_SEAT = {
 } as const;
 
 /**
- * Every transaction must take its locks in the same order: buyer, seats, bookings, payments.
+ * Every transaction must take its locks in the same order: buyer, ticket, return offer, seats,
+ * bookings, payments.
  * Two transactions that lock the same rows in a different order can block each other forever.
  */
 export class BookingsRepository {
@@ -137,16 +161,25 @@ export class BookingsRepository {
   }
 
   /** A person has at most one of these per event. Its hold may have run out. */
-  async findPending(
-    tx: Tx,
-    userId: string,
-    eventId: string,
-  ): Promise<{ id: string; seatIds: number[] } | null> {
+  async findPending(tx: Tx, userId: string, eventId: string): Promise<PendingBooking | null> {
     const booking = await tx.booking.findFirst({
       where: { userId, eventId, status: "PENDING" },
-      select: { id: true, seats: { select: { seatId: true } } },
+      select: {
+        id: true,
+        expiresAt: true,
+        seats: { select: { seatId: true } },
+        returnOffer: { select: { id: true } },
+      },
     });
-    return booking && { id: booking.id, seatIds: booking.seats.map((seat) => seat.seatId) };
+    if (!booking) return null;
+
+    const { id, expiresAt, seats, returnOffer } = booking;
+    return {
+      id,
+      expiresAt,
+      seatIds: seats.map((seat) => seat.seatId),
+      isReturnedTicket: returnOffer !== null,
+    };
   }
 
   /** What this person bought, including tickets that they gave to a friend. */
@@ -156,10 +189,19 @@ export class BookingsRepository {
     });
   }
 
-  /** When each unpaid hold since then was made, newest first. Cancelled ones count too. */
+  /**
+   * When each unpaid hold since then was made, newest first. Cancelled ones count too. Returned
+   * tickets do not, because nobody can choose to be offered one.
+   */
   async findUnpaidHoldTimes(tx: Tx, userId: string, eventId: string, since: Date): Promise<Date[]> {
     const bookings = await tx.booking.findMany({
-      where: { userId, eventId, status: { not: "CONFIRMED" }, createdAt: { gt: since } },
+      where: {
+        userId,
+        eventId,
+        status: { not: "CONFIRMED" },
+        createdAt: { gt: since },
+        returnOffer: { is: null },
+      },
       orderBy: { createdAt: "desc" },
       select: { createdAt: true },
     });
@@ -229,6 +271,48 @@ export class BookingsRepository {
       },
     });
     return booking;
+  }
+
+  /** For a returned ticket. The seat stays with the seller until the buyer has paid. */
+  async createForOffer(
+    tx: Tx,
+    { userId, eventId, seatId, price, now, expiresAt }: NewReservation,
+  ): Promise<string> {
+    const { id } = await tx.booking.create({
+      data: {
+        userId,
+        eventId,
+        expiresAt,
+        createdAt: now,
+        total: price,
+        seats: { create: { seatId, price, active: false } },
+      },
+      select: { id: true },
+    });
+    return id;
+  }
+
+  /** Takes a sold seat from one booking and gives it to another. */
+  async moveSeat(
+    tx: Tx,
+    from: { bookingSeatId: string; seatId: number },
+    toBookingId: string,
+  ): Promise<void> {
+    // In this order, because the database never allows two active bookings for a seat
+    await tx.bookingSeat.update({ where: { id: from.bookingSeatId }, data: { active: false } });
+    await tx.bookingSeat.updateMany({
+      where: { bookingId: toBookingId, seatId: from.seatId },
+      data: { active: true },
+    });
+    await tx.seat.update({
+      where: { id: from.seatId },
+      data: { currentBookingId: toBookingId },
+    });
+  }
+
+  /** For a booking that has no seats of its own any more. */
+  async expire(tx: Tx, id: string): Promise<void> {
+    await tx.booking.updateMany({ where: { id, status: "PENDING" }, data: { status: "EXPIRED" } });
   }
 
   /** Someone else may have taken a seat after the hold ran out, so this only frees our own. */

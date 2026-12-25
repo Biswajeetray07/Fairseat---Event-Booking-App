@@ -1,4 +1,4 @@
-/** How long someone from the waitlist has to decide before the ticket goes to the next person. */
+/** How long someone from the waitlist has to buy the ticket before it goes to the next person. */
 export const OFFER_LIFETIME_MS = 10 * 60 * 1000;
 
 /** How long to wait before an email is tried again. Longer than one try can take. */

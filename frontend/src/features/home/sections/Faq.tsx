@@ -44,6 +44,16 @@ const QUESTIONS = [
       "Yes. Open the ticket and create a link for it. Your friend claims the ticket with their own account and gets a new QR code, and yours stops working. The link works once, for up to 48 hours.",
   },
   {
+    question: "What if I cannot go?",
+    answer:
+      "Offer your ticket to the waitlist of the event, up to 24 hours before it starts. If someone buys it, you get back what you paid for it. If nobody does, the ticket stays yours.",
+  },
+  {
+    question: "The event is sold out. Can I still get a ticket?",
+    answer:
+      "Join the waitlist on the page of the event. Returned tickets are offered in the order in which people joined, always at the original price. You get an email and have 10 minutes to buy it.",
+  },
+  {
     question: "Is real money involved?",
     answer:
       "No. FairSeat is a demo project and the events are made up. Payments run in test mode, so only test cards work. Please never enter a real card.",

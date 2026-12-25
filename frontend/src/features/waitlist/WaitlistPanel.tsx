@@ -100,7 +100,7 @@ export function WaitlistPanel({ eventId, serverNow }: WaitlistPanelProps) {
         </h2>
         <p className="body-6 text-ink-secondary">
           Returned tickets go to the waitlist at their original price, in the order in which people
-          joined. When it is your turn, we send you an email and you have 10 minutes to decide.
+          joined. When it is your turn, we send you an email and you have 10 minutes to buy it.
           Seats that someone holds without paying come back on the map.
         </p>
       </div>

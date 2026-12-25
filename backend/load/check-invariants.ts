@@ -69,12 +69,12 @@ const invariants: Invariant[] = [
     `,
   },
   {
-    rule: "Every successful payment ended in tickets or a refund, never both",
+    rule: "Every successful payment ended in tickets or a full refund, never both",
     findViolations: () => prisma.$queryRaw<unknown[]>`
       SELECT p.id AS "paymentId", b.status AS "booking", r.status AS "refund"
       FROM payments p
       JOIN bookings b ON b.id = p."bookingId"
-      LEFT JOIN refunds r ON r."paymentId" = p.id
+      LEFT JOIN refunds r ON r."paymentId" = p.id AND r."ticketId" IS NULL
       WHERE p.status = 'SUCCEEDED' AND (b.status = 'CONFIRMED') = (r.id IS NOT NULL)
     `,
   },
@@ -116,6 +116,48 @@ const invariants: Invariant[] = [
       JOIN waitlist_entries w ON w.id = o."entryId"
       WHERE o.status = 'OFFERED' AND o."expiresAt" > now()
         AND (r.status <> 'LISTED' OR w.status <> 'WAITING' OR w."userId" = r."sellerId")
+    `,
+  },
+  {
+    rule: "Every sold seat has exactly one valid ticket",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT s.id AS "seatId", COUNT(t.id)::int AS "validTickets"
+      FROM seats s
+      LEFT JOIN booking_seats bs ON bs."seatId" = s.id
+      LEFT JOIN tickets t ON t."bookingSeatId" = bs.id AND t.status = 'VALID'
+      GROUP BY s.id
+      HAVING COUNT(t.id) <> CASE WHEN s.status = 'SOLD' THEN 1 ELSE 0 END
+    `,
+  },
+  {
+    rule: "A seller is refunded once their ticket was sold to someone else, and only then",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT t.id AS "ticketId", t.status, bs.active, bs.price, f.amount AS "refunded",
+             (SELECT COUNT(*)::int FROM ticket_returns r
+              JOIN return_offers o ON o."returnId" = r.id AND o.status = 'BOUGHT'
+              WHERE r."ticketId" = t.id AND r.status = 'SOLD') AS "sales"
+      FROM tickets t
+      JOIN booking_seats bs ON bs.id = t."bookingSeatId"
+      LEFT JOIN refunds f ON f."ticketId" = t.id
+      WHERE (t.status = 'VALID') <> bs.active
+         OR (t.status = 'RETURNED' AND f.amount IS DISTINCT FROM bs.price)
+         OR (t.status = 'VALID' AND f.id IS NOT NULL)
+         OR (t.status = 'RETURNED') <> EXISTS (
+              SELECT 1 FROM ticket_returns r
+              JOIN return_offers o ON o."returnId" = r.id AND o.status = 'BOUGHT'
+              WHERE r."ticketId" = t.id AND r.status = 'SOLD'
+            )
+    `,
+  },
+  {
+    rule: "Nobody gets back more than they paid",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT p.id AS "paymentId", p.amount, SUM(r.amount)::int AS "refunded"
+      FROM payments p
+      JOIN refunds r ON r."paymentId" = p.id
+      WHERE r.reason <> 'AMOUNT_MISMATCH'
+      GROUP BY p.id
+      HAVING SUM(r.amount) > p.amount
     `,
   },
 ];

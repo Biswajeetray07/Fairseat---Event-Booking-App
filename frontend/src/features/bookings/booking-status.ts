@@ -28,7 +28,9 @@ export function statusLabel(booking: Booking, now: number): StatusLabel {
 
   switch (statusAt(booking, now)) {
     case "CONFIRMED":
-      return { text: "Confirmed", tone: "success" };
+      return booking.seats.every((seat) => seat.refund)
+        ? { text: "Returned", tone: "neutral" }
+        : { text: "Confirmed", tone: "success" };
     case "PENDING":
       return { text: "Held, waiting for payment", tone: "warning" };
     case "EXPIRED":
@@ -42,6 +44,8 @@ const REFUND_REASONS: Record<Refund["reason"], string> = {
   SEATS_LOST:
     "Your payment arrived after the hold had run out, and someone else had taken the seats by then.",
   BOOKING_CANCELLED: "Your payment arrived after you had released the seats.",
+  OFFER_OVER:
+    "Your payment arrived after your time to buy this ticket was over, so you could no longer have it.",
   AMOUNT_MISMATCH:
     "The amount that was charged did not match this booking, so we did not accept it.",
 };

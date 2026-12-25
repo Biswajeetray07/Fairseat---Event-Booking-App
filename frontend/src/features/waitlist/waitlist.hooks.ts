@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RETRY_SAFELY } from "../../lib/retry";
+import { bookingQuery } from "../bookings/bookings.hooks";
 import {
+  buyOffer,
   changeWaitlist,
   declineOffer,
   fetchWaitlistPlace,
@@ -28,13 +30,32 @@ export function useWaitlistPlace(eventId: string, enabled: boolean) {
   });
 }
 
+export function useBuyOffer(eventId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    ...RETRY_SAFELY,
+    mutationFn: buyOffer,
+    onSuccess: (booking) => {
+      // The booking page can then show it without asking the server again
+      queryClient.setQueryData(bookingQuery(booking.id).queryKey, booking);
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: waitlistKey(eventId) });
+      void queryClient.invalidateQueries({ queryKey: ["bookings", "list"] });
+    },
+  });
+}
+
 export function useDeclineOffer(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     ...RETRY_SAFELY,
     mutationFn: declineOffer,
     // Also after an error, because the offer may have run out in the meantime
-    onSettled: () => queryClient.invalidateQueries({ queryKey: waitlistKey(eventId) }),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: waitlistKey(eventId) });
+      void queryClient.invalidateQueries({ queryKey: ["bookings"] });
+    },
   });
 }
 

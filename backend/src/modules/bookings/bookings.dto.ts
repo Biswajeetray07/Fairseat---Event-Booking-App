@@ -23,11 +23,16 @@ export interface BookingDTO {
     number: number;
     tier: string;
     price: number;
+    /** Set once the ticket was returned and someone else has bought it. */
+    refund: { status: RefundStatus; amount: number } | null;
   }[];
+  /** True for a ticket that someone else returned. It ends together with the offer. */
+  fromWaitlist: boolean;
   /** Null until the buyer starts to pay. */
   payment: {
     status: PaymentStatus;
     checkoutUrl: string | null;
+    /** Only if the whole payment goes back. */
     refund: { status: RefundStatus; amount: number; reason: RefundReason } | null;
   } | null;
 }
@@ -35,6 +40,7 @@ export interface BookingDTO {
 export function toBookingDTO(booking: BookingRecord, now = new Date()): BookingDTO {
   // Nothing updates the booking at the moment its hold runs out
   const holdRanOut = booking.status === "PENDING" && booking.expiresAt <= now;
+  const { payment } = booking;
 
   return {
     id: booking.id,
@@ -44,14 +50,20 @@ export function toBookingDTO(booking: BookingRecord, now = new Date()): BookingD
     expiresAt: booking.expiresAt,
     createdAt: booking.createdAt,
     event: booking.event,
-    seats: booking.seats.map(({ price, seat }) => ({
+    seats: booking.seats.map(({ price, seat, ticket }) => ({
       id: seat.id,
       section: seat.section,
       rowLabel: seat.rowLabel,
       number: seat.number,
       tier: seat.tier.name,
       price,
+      refund: ticket?.refund ?? null,
     })),
-    payment: booking.payment,
+    fromWaitlist: booking.returnOffer !== null,
+    payment: payment && {
+      status: payment.status,
+      checkoutUrl: payment.checkoutUrl,
+      refund: payment.refunds[0] ?? null,
+    },
   };
 }

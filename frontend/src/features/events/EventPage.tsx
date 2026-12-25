@@ -115,7 +115,8 @@ function EventContent({ event }: { event: EventDetail }) {
   const ownSeatIds = new Set(
     ownBookings
       .filter((booking) => booking === activeHold || booking.status === "CONFIRMED")
-      .flatMap((booking) => booking.seats.map((seat) => seat.id)),
+      .flatMap((booking) => booking.seats.filter((seat) => !seat.refund))
+      .map((seat) => seat.id),
   );
 
   // ─── Holding them ───
@@ -210,8 +211,8 @@ function EventContent({ event }: { event: EventDetail }) {
 
         <div className="flex flex-col gap-6 lg:col-span-4">
           {offer && <TicketOffer eventId={event.id} offer={offer} serverNow={serverNow} />}
-          {showWaitlist ? (
-            !offer && <WaitlistPanel eventId={event.id} serverNow={serverNow} />
+          {offer && (showWaitlist || activeHold?.fromWaitlist) ? null : showWaitlist ? (
+            <WaitlistPanel eventId={event.id} serverNow={serverNow} />
           ) : event.waitingRoom && hasToWait && !activeHold && !isHolding ? (
             <WaitingRoomNotice
               eventId={event.id}

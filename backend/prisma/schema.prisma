@@ -308,6 +308,8 @@ model Booking {
   seats        BookingSeat[]
   currentSeats Seat[]        @relation("CurrentBooking")
   payment      Payment?
+  /// Set if this is about a ticket that someone else returned
+  returnOffer  ReturnOffer?
 
   @@index([userId, eventId])
   @@index([eventId])
@@ -321,7 +323,8 @@ model BookingSeat {
   seatId    Int
   /// What the seat cost when it was booked
   price     Int
-  /// False once this booking has lost or released the seat
+  /// False once this booking has lost, released or returned the seat. A returned ticket belongs to
+  /// its seller until it is paid for, so the buyer's row starts with false.
   active    Boolean @default(true)
 
   booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
@@ -365,8 +368,8 @@ model Payment {
   createdAt         DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
 
-  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  refund  Refund?
+  booking Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  refunds Refund[]
 
   @@index([status, nextCheckAt])
   @@map("payments")
@@ -379,6 +382,10 @@ enum RefundReason {
   BOOKING_CANCELLED
   /// The provider took a different amount than we asked for
   AMOUNT_MISMATCH
+  /// The payment for a returned ticket came after the offer had ended
+  OFFER_OVER
+  /// The buyer returned a ticket, and someone else has paid for it
+  TICKET_RETURNED
 }
 
 enum RefundStatus {
@@ -389,9 +396,12 @@ enum RefundStatus {
   SUCCEEDED
 }
 
+/// A unique index in the buy_returned_tickets migration allows one refund of the whole payment
 model Refund {
   id            String       @id @default(uuid())
-  paymentId     String       @unique
+  paymentId     String
+  /// The returned ticket this is for. Null if the whole payment goes back.
+  ticketId      String?      @unique
   amount        Int
   reason        RefundReason
   status        RefundStatus @default(DUE)
@@ -401,7 +411,9 @@ model Refund {
   updatedAt     DateTime     @updatedAt @db.Timestamptz(3)
 
   payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  ticket  Ticket? @relation(fields: [ticketId], references: [id], onDelete: Cascade)
 
+  @@index([paymentId])
   @@index([status, nextAttemptAt])
   @@map("refunds")
 }
@@ -442,10 +454,17 @@ model WebhookEvent {
 
 // ─── Tickets ───
 
+enum TicketStatus {
+  VALID
+  /// Someone else bought it from the waitlist, and has a ticket of their own now
+  RETURNED
+}
+
 model Ticket {
-  id            String   @id @default(uuid())
-  bookingSeatId String   @unique
+  id            String       @id @default(uuid())
+  bookingSeatId String       @unique
   ownerId       String
+  status        TicketStatus @default(VALID)
   /// Raising it makes the old QR code invalid
   qrVersion     Int      @default(1)
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
@@ -455,6 +474,7 @@ model Ticket {
   history     TicketHistoryEntry[]
   transfers   TicketTransfer[]
   returns     TicketReturn[]
+  refund      Refund?
 
   @@index([ownerId])
   @@map("tickets")
@@ -465,6 +485,8 @@ enum TicketChange {
   ISSUED
   /// A friend claimed it with a link
   CLAIMED
+  /// Someone else bought it from the waitlist, so it is not valid any more
+  RETURNED
 }
 
 /// Everything that ever happened to a ticket, oldest first. A trigger in the ticket_sharing
@@ -473,7 +495,7 @@ model TicketHistoryEntry {
   id        Int          @id @default(autoincrement())
   ticketId  String
   change    TicketChange
-  /// Who did it. For both kinds of change so far, that is also the new owner.
+  /// The owner from then on, or the last one if it was returned
   userId    String
   /// The version of the QR code from then on
   qrVersion Int
@@ -542,6 +564,8 @@ enum TicketReturnStatus {
   LISTED
   /// The owner took it back
   CANCELLED
+  /// Someone from the waitlist has paid for it
+  SOLD
 }
 
 /// A ticket that its buyer wants to give back. It stays theirs until someone else has paid for it.
@@ -569,6 +593,7 @@ enum ReturnOfferStatus {
   OFFERED
   DECLINED
   EXPIRED
+  BOUGHT
 }
 
 /// Gives one person from the waitlist 10 minutes to decide about a returned ticket.
@@ -584,9 +609,12 @@ model ReturnOffer {
   /// When the email was sent. Until then, it is tried again at nextEmailAt.
   emailedAt   DateTime?         @db.Timestamptz(3)
   nextEmailAt DateTime          @default(now()) @db.Timestamptz(3)
+  /// Set once they want to buy it
+  bookingId   String?           @unique
 
   ticketReturn TicketReturn  @relation(fields: [returnId], references: [id], onDelete: Cascade)
   entry        WaitlistEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  booking      Booking?      @relation(fields: [bookingId], references: [id], onDelete: SetNull)
 
   @@index([returnId])
   @@index([entryId])

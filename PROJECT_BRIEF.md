@@ -4,7 +4,7 @@ This is the starting point for anyone, human or AI, joining the project. It says
 
 - **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done except for the CDN: search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader).
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** stage 5. Ticket sharing is done. Returns and the waitlist are being built: people can join the waitlist, offer a ticket and get a 10-minute offer for one, and the payment for it comes next. Then follow check-in, ticket PDFs, background jobs and crash tests. Hosting comes after it, and the CDN for posters waits until then.
+- **Next step:** stage 5. Ticket sharing, returns and the waitlist are done. Next is check-in, followed by ticket PDFs, background jobs and crash tests. Hosting comes after it, and the CDN for posters waits until then.
 
 Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
 
@@ -249,15 +249,15 @@ Money is stored as whole numbers in the smallest unit (paise or cents), and time
 | `bookings` | user, event, status (`PENDING`, `CONFIRMED`, `EXPIRED`, `CANCELLED`), total, expiry |
 | `booking_seats` | booking, seat, price, active |
 | `payments` | booking, provider, provider payment ID, status, amount |
-| `refunds` | payment, ticket (empty for a whole-booking refund), amount, reason, status, attempts, next attempt at |
+| `refunds` | payment, returned ticket (empty for a whole-booking refund), amount, reason, status, attempts, next attempt at |
 | `idempotency_keys` | user, key, request hash, status, response |
 | `webhook_events` | provider event ID, received at |
-| `tickets` | booking seat, owner, status, QR version, checked in at |
+| `tickets` | booking seat, owner, status (`VALID`, `RETURNED`), QR version, checked in at |
 | `ticket_history` | ticket, what happened, who did it, QR version, when (append-only) |
 | `ticket_transfers` | ticket, hash of the claim token, expiry, cancelled at, claimed at, claimed by |
 | `waitlist_entries` | event, user, joined at, status |
 | `ticket_returns` | ticket, seller, status, created at, closed at |
-| `return_offers` | ticket return, waitlist entry, status, offer expiry, closed at, emailed at, next email at |
+| `return_offers` | ticket return, waitlist entry, booking (once they want to buy it), status, offer expiry, closed at, emailed at, next email at |
 
 Important constraints:
 

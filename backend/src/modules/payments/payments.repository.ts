@@ -109,14 +109,28 @@ export class PaymentsRepository {
       where: { id: paymentId },
       select: {
         booking: {
-          select: { id: true, userId: true, eventId: true, seats: { select: { seatId: true } } },
+          select: {
+            id: true,
+            userId: true,
+            eventId: true,
+            seats: { select: { seatId: true } },
+            returnOffer: { select: { id: true, ticketReturn: { select: { ticketId: true } } } },
+          },
         },
       },
     });
     if (!payment) return null;
 
-    const { seats, ...booking } = payment.booking;
-    return { ...booking, seatIds: seats.map((seat) => seat.seatId) };
+    const { seats, returnOffer, ...booking } = payment.booking;
+    return {
+      ...booking,
+      seatIds: seats.map((seat) => seat.seatId),
+      /** Set if this payment is for a ticket that someone else returned. */
+      returnedTicket: returnOffer && {
+        offerId: returnOffer.id,
+        ticketId: returnOffer.ticketReturn.ticketId,
+      },
+    };
   }
 
   async lock(
@@ -143,7 +157,14 @@ export class PaymentsRepository {
   /** Saves that we owe this money. A job sends it, so it survives a crash or restart. */
   async createRefund(
     tx: Tx,
-    refund: { paymentId: string; amount: number; reason: RefundReason; nextAttemptAt: Date },
+    refund: {
+      paymentId: string;
+      amount: number;
+      reason: RefundReason;
+      nextAttemptAt: Date;
+      /** For one returned ticket. Without it, the refund is for the whole payment. */
+      ticketId?: string;
+    },
   ): Promise<void> {
     await tx.refund.create({ data: refund });
   }

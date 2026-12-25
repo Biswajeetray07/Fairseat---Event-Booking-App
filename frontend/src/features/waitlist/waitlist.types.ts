@@ -10,6 +10,8 @@ export interface ReturnOffer {
   price: number;
   currency: string;
   expiresAt: string;
+  /** Set once they want to buy it. */
+  bookingId: string | null;
 }
 
 /** Where the signed-in user stands on the waitlist of an event. Dates arrive as ISO strings. */

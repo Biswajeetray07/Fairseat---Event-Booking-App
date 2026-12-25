@@ -12,72 +12,12 @@ import { useNow } from "../../hooks/useNow";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
 import { formatCountdown, formatMoney } from "../../lib/format";
-import { describeRefund, statusAt } from "./booking-status";
+import { statusAt } from "./booking-status";
+import { headingOf, viewOf } from "./booking-view";
 import { useBooking, useReleaseBooking, useStartPayment } from "./bookings.hooks";
 import type { Booking } from "./bookings.types";
 import { BookingSummary } from "./BookingSummary";
 import { hasVisitedCheckout, rememberCheckoutVisit } from "./checkout-visits";
-
-/**
- * What the page is about right now:
- * - pay: the seats are held and waiting to be paid for
- * - confirming: the buyer has been to the payment page, and we wait to hear whether they paid
- * - confirmed: paid, and the seats are theirs
- * - refunded: paid, but the money is going back
- * - ended: the hold ran out or was released, and nothing was paid
- */
-type View = "pay" | "confirming" | "confirmed" | "refunded" | "ended";
-
-function viewOf(booking: Booking, now: number, hasBeenToCheckout: boolean): View {
-  const status = statusAt(booking, now);
-  if (status === "CONFIRMED") return "confirmed";
-  if (booking.payment?.refund) return "refunded";
-  if (hasBeenToCheckout && booking.payment?.status === "PENDING") return "confirming";
-  return status === "PENDING" ? "pay" : "ended";
-}
-
-function headingOf(booking: Booking, view: View, isHeld: boolean): { title: string; text: string } {
-  const refund = booking.payment?.refund;
-  if (view === "refunded" && refund) return describeRefund(refund, booking.currency);
-
-  switch (view) {
-    case "pay":
-      return {
-        title: "Your seats are held",
-        text: "Nobody else can take them until the time runs out. Nothing has been charged yet.",
-      };
-    case "confirming":
-      if (booking.status === "CANCELLED") {
-        return {
-          title: "You released these seats",
-          text: "They went back on sale right away. If you had already paid, you will get a full refund. This page updates by itself.",
-        };
-      }
-      return {
-        title: "Confirming your payment",
-        text: isHeld
-          ? "This usually takes a few seconds, and this page updates by itself. Your seats stay held in the meantime."
-          : "Your hold has run out. If your payment went through, you get your tickets if the seats are still free, and a full refund if they are not. This page updates by itself.",
-      };
-    case "confirmed":
-      return {
-        title: "These seats are yours",
-        text: "Your payment is confirmed, and there is one ticket for each seat.",
-      };
-    // "refunded" was answered above, because viewOf only chooses it when there is a refund
-    case "refunded":
-    case "ended":
-      return booking.status === "CANCELLED"
-        ? {
-            title: "You released these seats",
-            text: "They went back on sale right away. Nothing was charged.",
-          }
-        : {
-            title: "Your hold ran out",
-            text: "The 10 minutes are over, so these seats are back on sale. Nothing was charged. You can pick seats again if they are still free.",
-          };
-  }
-}
 
 interface BookingContentProps {
   booking: Booking;
@@ -94,6 +34,10 @@ function BookingContent({ booking, hasBeenToCheckout, onCheckoutVisit }: Booking
   const view = viewOf(booking, now, hasBeenToCheckout);
   const { title, text } = headingOf(booking, view, isHeld);
   const isLeaving = payment.isPending || payment.isSuccess;
+  const hasTickets = booking.seats.some((seat) => !seat.refund);
+  const releaseLabel = booking.fromWaitlist
+    ? { idle: "I do not want this ticket", busy: "Passing it on" }
+    : { idle: "Release these seats", busy: "Releasing your seats" };
 
   function openCheckout(): void {
     payment.mutate(undefined, {
@@ -154,28 +98,34 @@ function BookingContent({ booking, hasBeenToCheckout, onCheckoutVisit }: Booking
               disabled={release.isPending || isLeaving}
               onClick={() => release.mutate()}
             >
-              {release.isPending ? "Releasing your seats" : "Release these seats"}
+              {release.isPending ? releaseLabel.busy : releaseLabel.idle}
             </Button>
             {view === "confirming" && (
               <p className="caption-2 text-ink-secondary">
-                If you have already paid and you release these seats, you will get a full refund and
-                no tickets.
+                If you have already paid and you still press this, you will get a full refund and no
+                tickets.
               </p>
             )}
             <p className="caption-2 text-ink-tertiary">
               You pay on a test page, and no real money moves. If it asks for a card, use a test
-              card and never a real one. Releasing counts as one of the 3 times you can hold seats
-              for an event in 30 minutes without paying.
+              card and never a real one.{" "}
+              {booking.fromWaitlist
+                ? "If you do not want the ticket, you keep your place on the waitlist."
+                : "Releasing counts as one of the 3 times you can hold seats for an event in 30 minutes without paying."}
             </p>
           </div>
         )}
 
         {!isHeld && (
           <div className="flex flex-col gap-2">
-            {view === "confirmed" ? (
+            {view === "confirmed" && hasTickets ? (
               <ButtonLink to="/tickets">See your tickets</ButtonLink>
             ) : (
-              <ButtonLink to={`/events/${booking.event.id}`}>Pick seats again</ButtonLink>
+              <ButtonLink to={`/events/${booking.event.id}`}>
+                {view === "confirmed" || booking.fromWaitlist
+                  ? "Go to the event"
+                  : "Pick seats again"}
+              </ButtonLink>
             )}
             <ButtonLink to="/bookings" variant="secondary">
               See all your bookings

@@ -11,6 +11,8 @@ import { logger } from "../../lib/logger.js";
 import type { PaidPayment } from "../../service/payment/payment-provider.js";
 import { paymentProvider } from "../../service/payment/payment.service.js";
 import { bookingsRepository, type LockedSeat } from "../bookings/bookings.repository.js";
+import { offerPurchase } from "../return-offers/return-offers.purchase.js";
+import { returnOffersRepository } from "../return-offers/return-offers.repository.js";
 import { seatUpdates } from "../seats/seats.updates.js";
 import { ticketsRepository } from "../tickets/tickets.repository.js";
 import { waitingRoomRepository } from "../waiting-room/waiting-room.repository.js";
@@ -158,13 +160,18 @@ export class PaymentsService {
   /**
    * Turns a successful payment into tickets, or into a refund if the buyer can no longer
    * have the seats. There is no third outcome. It takes its locks in the same order as
-   * booking does: seats, booking, payment. Returns null if it was settled before.
+   * booking does: returned ticket and offer, seats, booking, payment. Returns null if it was
+   * settled before.
    */
   private async settle(tx: Tx, paid: PaidPayment): Promise<SettledSeats | null> {
     const { paymentId } = paid;
     const booking = await paymentsRepository.findBookingOf(tx, paymentId);
     if (!booking) throw new NotFoundError("Payment not found");
 
+    const { returnedTicket } = booking;
+    const offer =
+      returnedTicket &&
+      (await offerPurchase.lock(tx, returnedTicket.offerId, returnedTicket.ticketId));
     const seats = await bookingsRepository.lockSeats(tx, booking.eventId, booking.seatIds);
     const [{ status }] = await bookingsRepository.lockBookings(tx, [booking.id]);
     const payment = await paymentsRepository.lock(tx, paymentId);
@@ -172,11 +179,21 @@ export class PaymentsService {
 
     await paymentsRepository.markSucceeded(tx, paymentId, paid.providerPaymentId);
 
-    const reason =
-      paid.amount !== payment.amount || paid.currency !== payment.currency
-        ? "AMOUNT_MISMATCH"
-        : this.whySeatsAreLost(booking.id, status, seats);
+    const now = await bookingsRepository.readClock(tx);
+    let reason: RefundReason | null;
+    if (paid.amount !== payment.amount || paid.currency !== payment.currency) {
+      reason = "AMOUNT_MISMATCH";
+    } else if (offer) {
+      reason = offerPurchase.whyLost(status, offer, now);
+    } else {
+      reason = this.whySeatsAreLost(booking.id, status, seats);
+    }
 
+    if (reason === null && offer) {
+      const buyer = { bookingId: booking.id, userId: booking.userId };
+      await offerPurchase.complete(tx, buyer, offer, now);
+      return booking;
+    }
     if (reason === null) {
       await bookingsRepository.confirm(tx, booking.id);
       await ticketsRepository.createForBooking(tx, booking.id, booking.userId);
@@ -185,13 +202,15 @@ export class PaymentsService {
     }
 
     logger.warn({ paymentId, reason }, "A payment has to be refunded");
+    // Lets the ticket go to the next person, unless the offer has ended already
+    if (offer) await returnOffersRepository.decline(tx, offer.id);
     if (status === "PENDING") await bookingsRepository.cancel(tx, booking.id);
     else await bookingsRepository.releaseSeats(tx, booking.id);
     await paymentsRepository.createRefund(tx, {
       paymentId,
       amount: paid.amount,
       reason,
-      nextAttemptAt: await bookingsRepository.readClock(tx),
+      nextAttemptAt: now,
     });
     return booking;
   }

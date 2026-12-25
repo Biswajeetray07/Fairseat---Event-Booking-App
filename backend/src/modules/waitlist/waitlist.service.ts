@@ -7,6 +7,7 @@ import {
 import { bookingsRepository } from "../bookings/bookings.repository.js";
 import { eventsRepository } from "../events/events.repository.js";
 import { returnOffersRepository } from "../return-offers/return-offers.repository.js";
+import { returnOffersService } from "../return-offers/return-offers.service.js";
 import { returnsCloseAt } from "../ticket-returns/ticket-returns.schedule.js";
 import { toWaitlistDTO, type WaitlistDTO } from "./waitlist.dto.js";
 import { waitlistRepository } from "./waitlist.repository.js";
@@ -41,9 +42,8 @@ export class WaitlistService {
     await bookingsRepository.transaction(async (tx) => {
       // Otherwise they could get a new offer in the same moment
       await returnOffersRepository.lockEvent(tx, eventId);
-      const now = await bookingsRepository.readClock(tx);
       // The offer before the place, in the same order as when an offer runs out
-      await returnOffersRepository.declineOpen(tx, eventId, userId, now);
+      await returnOffersService.declineOpen(tx, eventId, userId);
       await waitlistRepository.leave(tx, eventId, userId);
     });
     return this.getOwn(userId, eventId);

@@ -15,7 +15,7 @@ import {
 
 // Every key starts with "tickets", so signing out can remove them all at once.
 
-/** How often a shared ticket is loaded again, to notice that a friend has claimed it. */
+/** How often a ticket is loaded again while a friend can claim it or someone can buy it. */
 const SHARED_REFRESH_MS = 10_000;
 
 /** How often a ticket on offer is checked, to see if someone is deciding about it. */
@@ -34,10 +34,10 @@ export function useTicket(id: string) {
   return useQuery({
     queryKey: ["tickets", id],
     queryFn: ({ signal }) => fetchTicket(id, signal),
-    // Its QR code stops working once someone has claimed it. The answer is a 404 from then on.
+    // Its QR code stops working once someone has it. The answer is a 404 from then on.
     refetchInterval: ({ state: { data, error } }) => {
       const isGone = error instanceof ApiError && error.status === 404;
-      return data?.share && !isGone ? SHARED_REFRESH_MS : false;
+      return (data?.share || data?.isListed) && !isGone ? SHARED_REFRESH_MS : false;
     },
   });
 }

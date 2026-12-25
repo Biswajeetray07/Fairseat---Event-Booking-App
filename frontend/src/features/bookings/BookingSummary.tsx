@@ -38,6 +38,13 @@ export function BookingSummary({ booking }: { booking: Booking }) {
               <span className="caption-2 text-ink-secondary">
                 {seat.section} · {seat.tier}
               </span>
+              {seat.refund && (
+                <span className="caption-2 text-ink-secondary">
+                  {seat.refund.status === "SUCCEEDED"
+                    ? `Returned, and ${formatMoney(seat.refund.amount, currency)} was sent back`
+                    : `Returned, and ${formatMoney(seat.refund.amount, currency)} is on its way back`}
+                </span>
+              )}
             </div>
             <span className="body-5 tabular-nums">{formatMoney(seat.price, currency)}</span>
           </li>

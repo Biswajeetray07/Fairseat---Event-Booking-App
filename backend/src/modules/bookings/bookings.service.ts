@@ -9,6 +9,7 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { shareInProgress } from "../../lib/share-in-progress.js";
 import { eventsRepository } from "../events/events.repository.js";
 import { paymentsRepository } from "../payments/payments.repository.js";
+import { returnOffersService } from "../return-offers/return-offers.service.js";
 import { currentSeatStatus } from "../seats/seats.availability.js";
 import { seatUpdates } from "../seats/seats.updates.js";
 import { waitingRoomService } from "../waiting-room/waiting-room.service.js";
@@ -34,6 +35,13 @@ interface HoldResult {
   booking: BookingRecord;
   /** Also has seats of the buyer's earlier hold, if that ran out and was released. */
   changedSeatIds: number[];
+}
+
+function activeHoldError(bookingId: string): ConflictError {
+  return new ConflictError("You are already holding other seats for this event", {
+    code: "ACTIVE_HOLD_EXISTS",
+    details: { bookingId },
+  });
 }
 
 function assertOnSale({ salesOpenAt, startsAt }: SaleDetails): void {
@@ -88,7 +96,12 @@ export class BookingsService {
 
   /** Gives unpaid seats back early. Cancelling again changes nothing. */
   async cancel(id: string, userId: string): Promise<BookingDTO> {
-    const { event, seats } = await this.findOwned(id, userId);
+    const { event, seats, status, returnOffer } = await this.findOwned(id, userId);
+    if (returnOffer && status === "PENDING") {
+      // There is no seat to give back, but the ticket has to go to the next person
+      await returnOffersService.decline(userId, returnOffer.id);
+      return this.getOwn(id, userId);
+    }
     const seatIds = seats.map(({ seat }) => seat.id);
 
     await bookingsRepository.transaction(async (tx) => {
@@ -108,12 +121,55 @@ export class BookingsService {
     return this.getOwn(id, userId);
   }
 
+  /**
+   * Clears the way for another booking, because a person has at most one unpaid booking for an
+   * event. Refuses if its time has not run out yet. Returns the seats that are free again. The
+   * caller must hold the lock on the buyer.
+   */
+  async endOldHold(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    eventId: string,
+  ): Promise<number[]> {
+    const previous = await bookingsRepository.findPending(tx, userId, eventId);
+    if (!previous) return [];
+
+    const seats = previous.isReturnedTicket
+      ? []
+      : await bookingsRepository.lockSeats(tx, eventId, previous.seatIds);
+    if (previous.expiresAt > (await bookingsRepository.readClock(tx))) {
+      throw activeHoldError(previous.id);
+    }
+
+    const ownSeats = seats.filter((seat) => seat.currentBookingId === previous.id);
+    if (ownSeats.length > 0) await bookingsRepository.releaseExpired(tx, ownSeats);
+    else await bookingsRepository.expire(tx, previous.id);
+    return ownSeats.map((seat) => seat.id);
+  }
+
+  async assertWithinTicketLimit(
+    tx: Prisma.TransactionClient,
+    { userId, eventId, seatIds, ticketLimit }: HoldRequest,
+  ): Promise<void> {
+    const alreadyBought = await bookingsRepository.countTickets(userId, eventId, tx);
+    if (alreadyBought + seatIds.length <= ticketLimit) return;
+
+    throw new UnprocessableError(`You can have at most ${ticketLimit} tickets for this event`, {
+      code: "TICKET_LIMIT",
+      details: { ticketLimit, alreadyBought },
+    });
+  }
+
   private async lockAndHold(
     tx: Prisma.TransactionClient,
     { userId, eventId, seatIds, ticketLimit }: HoldRequest,
   ): Promise<HoldResult> {
     await bookingsRepository.lockBuyer(tx, userId, eventId);
-    const previous = await bookingsRepository.findPending(tx, userId, eventId);
+    let previous = await bookingsRepository.findPending(tx, userId, eventId);
+    if (previous?.isReturnedTicket) {
+      await this.endOldHold(tx, userId, eventId);
+      previous = null;
+    }
 
     // From here on the seats cannot change, so what we check is still true when we write
     const lockedSeats = await bookingsRepository.lockSeats(tx, eventId, [
@@ -132,10 +188,7 @@ export class BookingsService {
         return { booking: await bookingsRepository.findById(tx, previous.id), changedSeatIds: [] };
       }
 
-      throw new ConflictError("You are already holding other seats for this event", {
-        code: "ACTIVE_HOLD_EXISTS",
-        details: { bookingId: previous.id },
-      });
+      throw activeHoldError(previous.id);
     }
 
     const seats = lockedSeats.filter((seat) => seatIds.includes(seat.id));
@@ -159,19 +212,6 @@ export class BookingsService {
       booking: await bookingsRepository.createHold(tx, hold),
       changedSeatIds: lockedSeats.map((seat) => seat.id),
     };
-  }
-
-  private async assertWithinTicketLimit(
-    tx: Prisma.TransactionClient,
-    { userId, eventId, seatIds, ticketLimit }: HoldRequest,
-  ): Promise<void> {
-    const alreadyBought = await bookingsRepository.countTickets(userId, eventId, tx);
-    if (alreadyBought + seatIds.length <= ticketLimit) return;
-
-    throw new UnprocessableError(`You can have at most ${ticketLimit} tickets for this event`, {
-      code: "TICKET_LIMIT",
-      details: { ticketLimit, alreadyBought },
-    });
   }
 
   private async assertWithinHoldLimit(

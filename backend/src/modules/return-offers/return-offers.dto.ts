@@ -13,9 +13,12 @@ export interface ReturnOfferDTO {
   currency: string;
   /** After this, the ticket goes to the next person. */
   expiresAt: Date;
+  /** Set once they want to buy it. They can pay for it there. */
+  bookingId: string | null;
 }
 
-export function toReturnOfferDTO({ id, expiresAt, ticketReturn }: OpenOfferRecord): ReturnOfferDTO {
+export function toReturnOfferDTO(offer: OpenOfferRecord): ReturnOfferDTO {
+  const { id, expiresAt, bookingId, ticketReturn } = offer;
   const { price, seat } = ticketReturn.ticket.bookingSeat;
   return {
     id,
@@ -26,5 +29,6 @@ export function toReturnOfferDTO({ id, expiresAt, ticketReturn }: OpenOfferRecor
     price,
     currency: seat.tier.currency,
     expiresAt,
+    bookingId,
   };
 }
