@@ -41,6 +41,8 @@ interface RequestOptions {
   signal?: AbortSignal;
   /** For requests that only work when signed in. */
   auth?: boolean;
+  /** For answers that are a file and not JSON. Errors are JSON either way. */
+  isFile?: boolean;
 }
 
 // ─── Staying signed in ───────────────────────────────────────────────────────
@@ -93,7 +95,7 @@ function refreshAccessToken(): Promise<string | null> {
 
 async function send<T>(
   path: string,
-  { method = "GET", body, query = {}, headers: extraHeaders, signal }: RequestOptions,
+  { method = "GET", body, query = {}, headers: extraHeaders, signal, isFile }: RequestOptions,
   token?: string,
 ): Promise<T> {
   const url = new URL(path, API_URL);
@@ -121,6 +123,7 @@ async function send<T>(
     throw new ApiError("FairSeat could not be reached. Check your connection and try again.", 0);
   }
 
+  if (isFile && response.ok) return (await response.blob()) as T;
   const answer = (await response.json().catch(() => null)) as ApiResponse<T> | null;
   if (answer?.success) return answer.data;
 

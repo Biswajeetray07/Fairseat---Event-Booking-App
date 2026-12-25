@@ -7,6 +7,7 @@ import {
 } from "@phosphor-icons/react";
 import { QRCodeSVG } from "qrcode.react";
 import { useParams } from "react-router";
+import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
 import { Container } from "../../components/ui/Container";
@@ -17,6 +18,7 @@ import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
 import { errorMessage } from "../../lib/api-errors";
 import { formatDateTime, formatMoney } from "../../lib/format";
+import { DownloadTicket } from "./DownloadTicket";
 import { ReturnTicket } from "./ReturnTicket";
 import { ShareTicket } from "./ShareTicket";
 import { useTicket } from "./tickets.hooks";
@@ -24,6 +26,11 @@ import type { Ticket } from "./tickets.types";
 
 /** In pixels. Large enough to scan from a phone held at arm's length. */
 const QR_SIZE = 224;
+
+/** In groups of 4, which are easier to read out. */
+function groupCode(code: string): string {
+  return code.replace(/.{4}(?=.)/g, "$& ");
+}
 
 function TicketCard({ ticket }: { ticket: Ticket }) {
   const { event } = ticket;
@@ -74,10 +81,29 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
             title="The QR code of this ticket"
           />
         </div>
-        <p className="caption-2 max-w-xs text-center text-ink-secondary">
-          Show this code at the entrance. It belongs to this seat only, and it is signed so that
-          nobody can make one up.
-        </p>
+        {ticket.checkedInAt ? (
+          <>
+            <Badge>Used</Badge>
+            <p className="caption-2 max-w-xs text-center text-ink-secondary">
+              Someone came in with this ticket on {formatDateTime(ticket.checkedInAt)}. It cannot be
+              used again.
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="caption-2 max-w-xs text-center text-ink-secondary">
+              Show this code at the entrance. It belongs to this seat only, and it is signed so that
+              nobody can make one up.
+            </p>
+            <p className="caption-2 max-w-xs text-center text-ink-secondary">
+              If it cannot be scanned, read this out:{" "}
+              <span className="body-4 block text-ink tabular-nums">
+                {groupCode(ticket.manualCode)}
+              </span>
+            </p>
+            <DownloadTicket ticket={ticket} />
+          </>
+        )}
       </div>
     </article>
   );
@@ -105,8 +131,12 @@ export function TicketPage() {
           // Stays on the page without a connection, because people need it at the entrance
           <>
             <TicketCard ticket={ticket.data} />
-            {!ticket.data.isListed && <ShareTicket ticket={ticket.data} />}
-            <ReturnTicket ticket={ticket.data} />
+            {!ticket.data.checkedInAt && (
+              <>
+                {!ticket.data.isListed && <ShareTicket ticket={ticket.data} />}
+                <ReturnTicket ticket={ticket.data} />
+              </>
+            )}
           </>
         ) : isGone ? (
           <StateMessage

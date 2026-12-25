@@ -206,10 +206,9 @@ describe("DATA-07 session retention cleanup (real PostgreSQL)", { timeout: 60_00
     await expect(replay).rejects.toBeInstanceOf(RefreshSessionError);
     await expect(replay).rejects.toThrow(REUSE_MESSAGE);
 
-    // Reuse response: every session revoked and the token version bumped
+    // Reuse response: every sign-in ended and the token version bumped
     const sessions = await prisma.session.findMany({ where: { userId: user.id } });
-    expect(sessions).toHaveLength(2);
-    expect(sessions.every((s) => s.revokedAt !== null)).toBe(true);
+    expect(sessions).toHaveLength(0);
     const reloaded = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
     expect(reloaded.tokenVersion).toBe(user.tokenVersion + 1);
   });

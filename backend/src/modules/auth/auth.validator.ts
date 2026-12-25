@@ -2,6 +2,7 @@
 // Zero database queries, business logic, or hashing.
 
 import { z } from "zod";
+import { nameSchema } from "../user/user.validator.js";
 
 /** SEC-05: bcrypt uses only the first 72 UTF-8 bytes of a password. */
 export const MAX_PASSWORD_BYTES = 72;
@@ -28,12 +29,7 @@ function newPasswordSchema(minLengthMessage: string) {
 export const registerSchema = z.object({
   email: z.string().trim().toLowerCase().email("Please provide a valid email address"),
   password: newPasswordSchema("Password must be at least 8 characters long"),
-  name: z
-    .string()
-    .trim()
-    .min(2, "Name must be at least 2 characters long")
-    .max(50, "Name cannot exceed 50 characters")
-    .optional(),
+  name: nameSchema.optional(),
   /** Buyers book seats, organizers create events. Left out means BUYER. */
   role: z.enum(["BUYER", "ORGANIZER"]).optional(),
 });

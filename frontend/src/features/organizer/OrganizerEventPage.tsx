@@ -97,7 +97,8 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
 
       {isPublished ? (
         <>
-          <div className="flex">
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink to={`/organizer/events/${event.id}/check-in`}>Check people in</ButtonLink>
             <ButtonLink to={`/events/${event.id}`} variant="secondary">
               See the page that buyers see
             </ButtonLink>

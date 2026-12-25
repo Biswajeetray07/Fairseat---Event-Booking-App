@@ -93,6 +93,21 @@ const invariants: Invariant[] = [
     `,
   },
   {
+    rule: "A ticket lets one person in, and nothing happens to it afterwards",
+    findViolations: () => prisma.$queryRaw<unknown[]>`
+      SELECT t.id AS "ticketId", t.status, t."checkedInAt", h."checkIns", h."lastChange"
+      FROM tickets t
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) FILTER (WHERE change = 'CHECKED_IN')::int AS "checkIns",
+               (array_agg(change::text ORDER BY id DESC))[1] AS "lastChange"
+        FROM ticket_history WHERE "ticketId" = t.id
+      ) h ON true
+      WHERE h."checkIns" <> CASE WHEN t."checkedInAt" IS NULL THEN 0 ELSE 1 END
+         OR (t."checkedInAt" IS NOT NULL
+             AND (h."lastChange" <> 'CHECKED_IN' OR t.status <> 'VALID'))
+    `,
+  },
+  {
     rule: "A ticket on offer belongs to the person who bought it, and nobody can claim it",
     findViolations: () => prisma.$queryRaw<unknown[]>`
       SELECT r."ticketId", r."sellerId", t."ownerId", b."userId" AS "buyerId",

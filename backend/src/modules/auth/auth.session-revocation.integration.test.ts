@@ -177,6 +177,21 @@ describe("SEC-04 — access-token revocation (real PostgreSQL)", { timeout: 30_0
     expect(await meStatus(fresh.accessToken)).toBe(200);
   });
 
+  it("an old device that comes back after a password change does not end the new sign-in", async () => {
+    const user = await createUser("returning");
+    const oldDevice = await login(user.email);
+    await authRepository.updatePasswordAndRevokeSessions(user.id, await hashPassword(NEW_PASSWORD));
+    const fresh = await login(user.email, NEW_PASSWORD);
+
+    const res = await postRefresh(oldDevice.refreshToken);
+
+    // Not taken for a stolen token, which would sign out every device
+    expect(res.status).toBe(401);
+    expect((await res.json()).error.message).toBe("Invalid refresh token");
+    expect(await meStatus(fresh.accessToken)).toBe(200);
+    expect((await postRefresh(fresh.refreshToken)).status).toBe(200);
+  });
+
   it("password reset: rejects old access tokens on every device", async () => {
     const user = await createUser("resetter");
     const deviceA = await login(user.email);

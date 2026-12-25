@@ -642,8 +642,7 @@ describe(
       expect(await comparePassword(NEW_PASSWORD, after.passwordHash)).toBe(true);
 
       const sessions = await prisma.session.findMany({ where: { userId: user.id } });
-      expect(sessions).toHaveLength(2);
-      expect(sessions.every((s) => s.revokedAt !== null)).toBe(true);
+      expect(sessions).toHaveLength(0);
 
       // Consumed code: no active reset record remains, so reuse gets the generic message
       await expect(

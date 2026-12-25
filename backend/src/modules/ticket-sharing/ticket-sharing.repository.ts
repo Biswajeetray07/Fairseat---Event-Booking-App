@@ -11,6 +11,7 @@ const TRANSFER = {
   claimedById: true,
   ticket: {
     select: {
+      checkedInAt: true,
       bookingSeat: {
         select: {
           seat: {

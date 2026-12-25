@@ -1,4 +1,4 @@
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import { useSession, useSignOut } from "../../features/auth/auth.hooks";
 import { isAuthPath } from "../../features/auth/auth.navigation";
 import { Button } from "../ui/Button";
@@ -12,7 +12,7 @@ interface AccountControlsProps {
   onNavigate?: () => void;
 }
 
-/** "Sign in" for visitors. For a signed-in user: who they are, and "Sign out". */
+/** "Sign in" for visitors. For a signed-in user: a link to their account, and "Sign out". */
 export function AccountControls({ layout, onNavigate }: AccountControlsProps) {
   const { user, isLoading } = useSession();
   const signOut = useSignOut();
@@ -50,15 +50,21 @@ export function AccountControls({ layout, onNavigate }: AccountControlsProps) {
   return (
     <div className={isMenu ? "flex flex-col gap-3" : "flex items-center gap-2"}>
       {isMenu ? (
-        <p className="caption-2 px-4 text-ink-secondary">Signed in as {user.email}</p>
+        <>
+          <p className="caption-2 px-4 break-words text-ink-secondary">Signed in as {user.email}</p>
+          <ButtonLink to="/account" variant="secondary" onClick={onNavigate}>
+            Your account
+          </ButtonLink>
+        </>
       ) : (
-        <span
-          title={user.email}
-          className="title-5 flex size-8 items-center justify-center rounded-full bg-surface-muted text-ink uppercase"
+        <Link
+          to="/account"
+          title={`Your account: ${user.email}`}
+          className="title-5 flex size-8 items-center justify-center rounded-full bg-surface-muted text-ink uppercase transition-colors hover:bg-action hover:text-ink-inverted"
         >
           <span aria-hidden="true">{(user.name ?? user.email).charAt(0)}</span>
-          <span className="sr-only">Signed in as {user.email}</span>
-        </span>
+          <span className="sr-only normal-case">Your account, signed in as {user.email}</span>
+        </Link>
       )}
       <Button
         variant="secondary"

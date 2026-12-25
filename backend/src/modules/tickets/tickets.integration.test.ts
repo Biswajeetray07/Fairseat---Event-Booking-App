@@ -68,6 +68,25 @@ describe("a buyer's tickets", { timeout: 60_000 }, () => {
     expect((await request(app).get(`/api/tickets/${id}`)).status).toBe(401);
   });
 
+  it("can be downloaded as a PDF, but only by their owner", async () => {
+    const buyer = (await createAccount(TEST_PREFIX, "BUYER")).authorization;
+    const event = await createEventOnSale(organizerId);
+    await payForBooking(await holdSeats(buyer, event.id, [event.seatIds[0]]));
+    const [{ id }] = (await get("/api/tickets", buyer)).body.data;
+    const path = `/api/tickets/${id}/pdf`;
+
+    const res = await get(`${path}?timeZone=Asia/Kolkata`, buyer);
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/pdf");
+    expect(res.headers["cache-control"]).toBe("private, no-store");
+    expect((res.body as Buffer).subarray(0, 5).toString()).toBe("%PDF-");
+
+    expect((await get(path, buyer)).status).toBe(200);
+    expect((await get(`${path}?timeZone=Nowhere`, buyer)).status).toBe(400);
+    expect((await get(path, otherBuyer)).status).toBe(404);
+    expect((await request(app).get(path)).status).toBe(401);
+  });
+
   it("always show the same QR code, until the version goes up", async () => {
     const buyer = (await createAccount(TEST_PREFIX, "BUYER")).authorization;
     const event = await createEventOnSale(organizerId);

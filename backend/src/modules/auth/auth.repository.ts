@@ -24,6 +24,16 @@ export type OtpAttemptClaimResult = { status: "CLAIMED" } | { status: OtpUnavail
  */
 export type OtpIssueResult = { status: "ISSUED" | "ROTATED" | "LOCKED" | "COOLDOWN" };
 
+/**
+ * Deletes the sessions instead of marking them as revoked. A revoked session means that its token
+ * was swapped for a newer one, so whoever still uses it may have stolen it. A device that comes
+ * back after a password change is no thief, and must not set off that alarm: it would end the
+ * sign-ins made since then. Change the user's row before calling this, see rotateSession.
+ */
+async function endAllSessions(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+  await tx.session.deleteMany({ where: { userId } });
+}
+
 // ─── Pending registrations ───────────────────────────────────────────────────
 
 /** The account owner and sign-up data the service needs after a pending-registration write. */
@@ -440,8 +450,9 @@ export class AuthRepository {
   /**
    * Concurrency-safe session rotation.
    * Atomically revokes the old session ONLY IF it has not yet been revoked (revokedAt: null).
-   * If two requests attempt to rotate the same token concurrently, exactly ONE gets count === 1.
-   * The other gets count === 0 and returns null (preventing duplicate rotation).
+   * If two requests attempt to rotate the same token concurrently, exactly ONE gets the session.
+   * The other gets nothing back and returns null (preventing duplicate rotation).
+   * The new session keeps the device ID, so the account page shows one entry per device.
    */
   async rotateSession(
     oldSessionId: string,
@@ -456,8 +467,12 @@ export class AuthRepository {
     return prisma.$transaction(async (tx) => {
       const now = new Date();
 
+      // Ending sign-ins changes the user's row first, so it cannot run at the same time as this.
+      // Otherwise it could miss the session created below, and the device would stay signed in.
+      await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${newSessionData.userId} FOR SHARE`;
+
       // Atomic claim: only succeeds if revokedAt is currently null
-      const updated = await tx.session.updateMany({
+      const [claimed] = await tx.session.updateManyAndReturn({
         where: {
           id: oldSessionId,
           revokedAt: null,
@@ -465,10 +480,11 @@ export class AuthRepository {
         data: {
           revokedAt: now,
         },
+        select: { deviceId: true },
       });
 
-      // If count !== 1, a concurrent request already rotated/revoked this session
-      if (updated.count !== 1) {
+      // A concurrent request already rotated this session, or its sign-in was ended
+      if (!claimed) {
         return null;
       }
 
@@ -476,6 +492,7 @@ export class AuthRepository {
       const newSession = await tx.session.create({
         data: {
           userId: newSessionData.userId,
+          deviceId: claimed.deviceId,
           tokenHash: newSessionData.tokenHash,
           userAgent: newSessionData.userAgent,
           ipAddress: newSessionData.ipAddress,
@@ -488,27 +505,16 @@ export class AuthRepository {
   }
 
   /**
-   * Revokes all active sessions for a user (triggered on reuse detection).
+   * Ends every sign-in of a user (triggered on reuse detection).
    */
-  async revokeAllUserSessions(userId: string) {
-    return prisma.$transaction(async (tx) => {
-      const revoked = await tx.session.updateMany({
-        where: {
-          userId,
-          revokedAt: null,
-        },
-        data: {
-          revokedAt: new Date(),
-        },
-      });
-
-      // Invalidate every access token issued so far, atomically with the revocation
+  async revokeAllUserSessions(userId: string): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+      // Invalidate every access token issued so far, atomically with the sessions
       await tx.user.update({
         where: { id: userId },
         data: { tokenVersion: { increment: 1 } },
       });
-
-      return revoked;
+      await endAllSessions(tx, userId);
     });
   }
 
@@ -642,7 +648,7 @@ export class AuthRepository {
    * 1. Atomically consumes the OTP, matching only an unconsumed, unexpired record whose
    *    code still equals the submitted one (concurrency defense: count must be 1).
    * 2. Updates the user's passwordHash.
-   * 3. Revokes all active sessions across all devices for this user.
+   * 3. Ends every sign-in of this user, on all devices.
    */
   async completePasswordReset(
     userId: string,
@@ -680,16 +686,8 @@ export class AuthRepository {
         },
       });
 
-      // 3. Revoke all active sessions for this user across all devices
-      await tx.session.updateMany({
-        where: {
-          userId,
-          revokedAt: null,
-        },
-        data: {
-          revokedAt: now,
-        },
-      });
+      // 3. End every sign-in of this user, on all devices
+      await endAllSessions(tx, userId);
 
       return true;
     });
@@ -709,12 +707,10 @@ export class AuthRepository {
   }
 
   /**
-   * Atomically updates user's passwordHash and revokes all active sessions.
+   * Atomically updates user's passwordHash and ends every sign-in.
    */
   async updatePasswordAndRevokeSessions(userId: string, newPasswordHash: string) {
     return prisma.$transaction(async (tx) => {
-      const now = new Date();
-
       // 1. Update password hash and invalidate all issued access tokens
       await tx.user.update({
         where: { id: userId },
@@ -724,16 +720,8 @@ export class AuthRepository {
         },
       });
 
-      // 2. Revoke all currently active sessions for this user
-      await tx.session.updateMany({
-        where: {
-          userId,
-          revokedAt: null,
-        },
-        data: {
-          revokedAt: now,
-        },
-      });
+      // 2. End every sign-in of this user
+      await endAllSessions(tx, userId);
     });
   }
 

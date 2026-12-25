@@ -6,6 +6,7 @@ import {
   claimTicket,
   fetchSharedTicket,
   fetchTicket,
+  fetchTicketPdf,
   fetchTicketReturn,
   fetchTickets,
   shareTicket,
@@ -40,6 +41,11 @@ export function useTicket(id: string) {
       return (data?.share || data?.isListed) && !isGone ? SHARED_REFRESH_MS : false;
     },
   });
+}
+
+/** Loaded again for every click, because an older file could have a code that stopped working. */
+export function useTicketPdf(id: string) {
+  return useMutation({ ...RETRY_SAFELY, mutationFn: () => fetchTicketPdf(id) });
 }
 
 export function useShareTicket(id: string) {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { createQrCode } from "./tickets.qr.js";
+import { createQrCode, readQrCode } from "./tickets.qr.js";
 
 describe("a ticket's QR code", () => {
   const id = randomUUID();
@@ -25,5 +25,21 @@ describe("a ticket's QR code", () => {
     ];
 
     expect(new Set(codes.map((code) => code.split(".")[2])).size).toBe(3);
+  });
+
+  it("can be read again", () => {
+    expect(readQrCode(createQrCode({ id, qrVersion: 12 }))).toEqual({ id, qrVersion: 12 });
+  });
+
+  it("is refused if anything in it was changed", () => {
+    const code = createQrCode({ id, qrVersion: 1 });
+    const [, , signature] = code.split(".");
+
+    expect(readQrCode(`${randomUUID()}.1.${signature}`)).toBeNull();
+    expect(readQrCode(`${id}.2.${signature}`)).toBeNull();
+    expect(readQrCode(`${id}.1.${"A".repeat(43)}`)).toBeNull();
+    expect(readQrCode(`${id}.1.${"é".repeat(43)}`)).toBeNull();
+    expect(readQrCode(`${code}A`)).toBeNull();
+    expect(readQrCode("https://example.com")).toBeNull();
   });
 });

@@ -15,8 +15,8 @@ export function RequireOrganizer() {
       <StateMessage
         icon={LockIcon}
         title="This area is for organizers"
-        description="Your account is for buying tickets. To create events, sign up for an organizer account with another email address."
-        action={<ButtonLink to="/events">Browse events</ButtonLink>}
+        description="Your account is for buying tickets. You can become an organizer on your account page, and keep all your tickets."
+        action={<ButtonLink to="/account#organizer">Go to your account</ButtonLink>}
       />
     </Container>
   );

@@ -23,10 +23,18 @@ function linkTo(token: string): string {
   return new URL(`/claim#${token}`, env.CORS_ORIGIN).href;
 }
 
+function ticketUsedError(): ConflictError {
+  return new ConflictError("This ticket has already been used to enter the event", {
+    code: "TICKET_USED",
+  });
+}
+
 function assertClaimable(transfer: TransferRecord, now: Date): void {
   if (transfer.claimedAt) {
     throw new ConflictError("Someone has already claimed this ticket", { code: "LINK_USED" });
   }
+  // Before the next check, because using a ticket also turns its link off
+  if (transfer.ticket.checkedInAt) throw ticketUsedError();
   if (transfer.cancelledAt) {
     throw new ConflictError("The owner of this ticket has turned this link off", {
       code: "LINK_TURNED_OFF",
@@ -52,6 +60,7 @@ export class TicketSharingService {
           code: "EVENT_STARTED",
         });
       }
+      if (ticket.checkedInAt) throw ticketUsedError();
       if (await ticketReturnsRepository.hasListed(tx, ticketId)) {
         if (now < returnsCloseAt(ticket.startsAt)) {
           throw new ConflictError("Take this ticket back from the waitlist before you share it", {

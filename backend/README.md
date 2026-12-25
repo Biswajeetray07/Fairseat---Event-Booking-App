@@ -119,9 +119,20 @@ An error can also have `details` (which fields were wrong) and `code` (a name th
 | `POST /api/auth/forgot-password` | Emails a reset code |
 | `POST /api/auth/reset-password` | Sets a new password and signs out every device |
 | `PATCH /api/auth/change-password` | Changes the password and signs out every device |
+| `GET /api/auth/devices` | The devices the account is signed in on, with the one that is asking marked |
+| `DELETE /api/auth/devices/:id` | Signs out one device |
+| `DELETE /api/auth/devices` | Signs out every device except the one that is asking |
 | `GET /api/users/me` | Returns the signed-in user |
+| `PATCH /api/users/me` | Changes the name: `{ "name": "..." }`, or `null` to remove it |
+| `POST /api/users/me/organizer` | Turns a buyer into an organizer. There is no way back. |
 
 Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The refresh token lasts 7 days, in a cookie that JavaScript cannot read.
+
+- **Every refresh swaps the token for a new one.** If someone uses a token that was already swapped, it may be stolen, and every device is signed out.
+- **A device keeps the same ID when its token is swapped,** so it stays one entry in the list. Its name comes from what the browser says about itself. That can be made up, so it is a hint and not proof.
+- **Signing out a device works at once.** Its refresh token is deleted, and every access token of the account stops working. The devices that stay signed in fetch a new one without anybody noticing.
+- **A device that is renewing its token at that moment is signed out too.** Both lock the account's row in the database first, so one waits for the other.
+- **A signed-out device that comes back is not taken for a thief.** Its tokens are gone and not marked as swapped, so they do not set off the alarm above.
 
 ## Event endpoints
 
@@ -252,6 +263,7 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
 | `GET /api/tickets` | Signed in | Your tickets, soonest event first |
 | `GET /api/tickets/:id` | Owner | One ticket |
+| `GET /api/tickets/:id/pdf?timeZone=` | Owner | The ticket as a PDF. `timeZone` is for the date, such as `Asia/Kolkata`. Without it, the date is in UTC. |
 | `POST /api/tickets/:id/share` | Owner | Creates a link that gives the ticket to a friend. Turns off the one before. |
 | `DELETE /api/tickets/:id/share` | Owner | Turns the link off |
 | `POST /api/ticket-claims/preview` | Anyone with the link | The event and the seat: `{ "token": "..." }` |
@@ -264,6 +276,8 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `DELETE /api/events/:id/waitlist` | Signed in | Gives up your place |
 | `POST /api/return-offers/:id/booking` | Whoever it was offered to | Creates the booking to pay for, which ends together with the offer. Doing it again returns the same one. |
 | `DELETE /api/return-offers/:id` | Whoever it was offered to | Says no to a returned ticket. Doing it again changes nothing. |
+| `POST /api/organizer/events/:id/check-ins` | Organizer of the event | Lets one person in: `{ "code": "...", "checkInId": "a new UUID" }`. The same `checkInId` again gets the same answer. |
+| `GET /api/organizer/events/:id/check-ins` | Organizer of the event | How many tickets there are, how many were used, and when check-in opens |
 | `POST /api/webhooks/fake-pay` or `/stripe` | Payment provider | Reports a payment. Must be signed. |
 
 | Error code | Status | Meaning |
@@ -293,6 +307,13 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `SEATS_AVAILABLE` | 409 | There are free seats, so there is nothing to wait for |
 | `TICKET_OFFERED` | 409 | The seller cannot take a ticket back while someone else can buy it |
 | `OFFER_OVER` | 409 | The 10 minutes to buy the ticket have run out, or it was passed on |
+| `TICKET_INVALID` | 422 | We never made this code, or a typed code is not for this event |
+| `TICKET_FOR_OTHER_EVENT` | 409 | A real ticket, but for another event |
+| `TICKET_OUTDATED` | 409 | The code is from before a friend got the ticket |
+| `TICKET_RETURNED` | 409 | The ticket was returned, and someone else has bought the seat |
+| `TICKET_USED` | 409 | Someone has already come in with this ticket. At check-in, `details` has the seat and the time. |
+| `CHECK_IN_NOT_OPEN` | 403 | The event starts in more than 24 hours |
+| `DEVICE_UNKNOWN` | 409 | The request to sign out every other device came without the cookie that tells which one to keep |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
 
 ## Rush demo endpoints
@@ -347,8 +368,12 @@ Signing in, signing up, and everything that sends or checks an emailed code are 
 | Looking at a shared ticket | 120 a minute | address |
 | Offering a ticket for return | 30 a minute | person |
 | Joining a waitlist | 30 a minute | person |
+| Downloading a ticket as a PDF | 30 a minute | person |
+| Checking in tickets | 1,200 a minute | organizer |
 | Creating or changing an event, or its waiting room | 60 an hour | person |
 | Uploading a poster | 30 an hour | person |
+| Changing the name or becoming an organizer | 30 in 15 minutes | person |
+| Signing out other devices | 60 in 15 minutes | person |
 
 Many people can share one address, for example on a campus. That is why buying is counted per person, and why the limit for the seat map is high.
 
@@ -359,6 +384,14 @@ Many people can share one address, for example on a campus. That is why buying i
 ### Ticket QR codes
 
 A ticket's `qrCode` is the text to put in the QR code: `ticketId.version.signature`. It is signed with `TICKET_SECRET`, so nobody can make one up. If `TICKET_SECRET` changes, every QR code that was already saved or printed stops being valid.
+
+A ticket also has a `manualCode` of 16 characters, for when the QR code cannot be scanned. The first half finds the ticket, and the second half is a shorter signature. Both codes change together.
+
+### Tickets as PDFs
+
+- **A PDF is made when someone asks for it, and never stored.** It always has the current code, only the owner can get it, and there are no private files to protect or delete. An old PDF of a ticket that was shared or returned is refused at the door, like any other old code.
+- **Every PDF shares two fonts that are loaded once per server.** Loading them for every PDF took about 230 ms, in which the server could do nothing else. Now one takes about 24 ms, measured on a laptop. Only the first PDF after a start takes longer.
+- **The font is Noto Sans,** which can write Latin, Greek, Cyrillic and Devanagari letters. Names in other scripts show up as empty boxes. Its license is next to the font files in `src/templates/pdf/fonts/`.
 
 ### Sharing a ticket
 
@@ -402,6 +435,23 @@ Buying the ticket works like any other booking, with the same payment page and t
 
 - The seller does not get an email when the ticket is sold. They see the refund in their booking.
 - The waitlist is only for returned tickets. If someone lets go of seats without paying, they go back on the seat map for everyone. People on the waitlist are not asked first.
+
+### Checking in at the door
+
+The organizer opens the check-in page of the event and scans QR codes with the camera, or types the code of a ticket.
+
+- **A ticket lets one person in.** Checking in locks the ticket, so if several doors scan it at the same moment, one accepts it. The others see that it was used, and when.
+- **Asking again is safe.** The app gives every scan its own ID, which is saved with the ticket. If the answer gets lost and the app repeats the scan, the guest is let in and not told that their ticket was used. Another scan of the same ticket has another ID and is refused.
+- **Old codes are refused.** That covers a code from before the ticket was shared, and a ticket that was returned and sold.
+- **It opens 24 hours before the event, at the moment returns close.** A ticket that was used can therefore never be sold on.
+- **A used ticket stays with its owner.** It cannot be shared any more, and a link that was still open stops working. Claiming locks the ticket as well, so a friend cannot claim it during a scan.
+- **`npm run check:invariants` checks it:** one check-in at most for each ticket, and nothing after it.
+
+**Known limits:**
+
+- It needs a connection. A door without one cannot know what the other doors have accepted.
+- Everyone at the doors uses the organizer's own account. There are no separate accounts for staff.
+- Browsers only allow the camera on `localhost` and on pages with HTTPS.
 
 ### How a double booking is prevented
 

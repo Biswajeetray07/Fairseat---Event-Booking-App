@@ -52,4 +52,5 @@ export function endSession(queryClient: QueryClient): void {
   queryClient.removeQueries({ queryKey: ["organizer"] });
   queryClient.removeQueries({ queryKey: ["waiting-room"] });
   queryClient.removeQueries({ queryKey: ["waitlist"] });
+  queryClient.removeQueries({ queryKey: ["devices"] });
 }

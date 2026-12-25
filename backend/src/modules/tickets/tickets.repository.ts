@@ -5,6 +5,7 @@ import { prisma } from "../../lib/prisma.js";
 const TICKET = {
   id: true,
   qrVersion: true,
+  checkedInAt: true,
   /** The link to share it, if there is one. It may have run out. */
   transfers: {
     where: { claimedAt: null, cancelledAt: null },
@@ -49,6 +50,9 @@ export interface LockedTicket {
   buyerId: string;
   qrVersion: number;
   startsAt: Date;
+  /** Set once someone has come in with it. */
+  checkedInAt: Date | null;
+  checkInId: string | null;
 }
 
 interface SoldTicket {
@@ -69,7 +73,8 @@ export class TicketsRepository {
    */
   async lock(tx: Prisma.TransactionClient, id: string): Promise<LockedTicket | null> {
     const [ticket] = await tx.$queryRaw<LockedTicket[]>`
-      SELECT t.id, t."ownerId", b."userId" AS "buyerId", t."qrVersion", e."startsAt"
+      SELECT t.id, t."ownerId", b."userId" AS "buyerId", t."qrVersion", e."startsAt",
+             t."checkedInAt", t."checkInId"
       FROM tickets t
       JOIN booking_seats bs ON bs.id = t."bookingSeatId"
       JOIN bookings b ON b.id = bs."bookingId"
@@ -145,6 +150,19 @@ export class TicketsRepository {
       price: bookingSeat.price,
       paymentId: bookingSeat.booking.payment?.id ?? null,
     };
+  }
+
+  /** The caller must hold the lock on the ticket, and have checked that it was not used. */
+  async markCheckedIn(
+    tx: Prisma.TransactionClient,
+    { id, ownerId, qrVersion }: LockedTicket,
+    checkInId: string,
+    now: Date,
+  ): Promise<void> {
+    await tx.ticket.update({ where: { id }, data: { checkedInAt: now, checkInId } });
+    await tx.ticketHistoryEntry.create({
+      data: { ticketId: id, change: "CHECKED_IN", userId: ownerId, qrVersion, createdAt: now },
+    });
   }
 
   /** Soonest event first, and seat by seat within an event. */

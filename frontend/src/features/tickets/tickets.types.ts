@@ -12,6 +12,10 @@ export interface Ticket {
   currency: string;
   /** The text to show as a QR code. The server signs it, so it cannot be made up. */
   qrCode: string;
+  /** 16 characters to read out at the door if the QR code cannot be scanned. */
+  manualCode: string;
+  /** Set once someone has come in with this ticket. */
+  checkedInAt: string | null;
   /** Set while a friend can claim this ticket with a link. */
   share: { expiresAt: string } | null;
   /** On offer for the waitlist. It cannot be shared at the same time. */

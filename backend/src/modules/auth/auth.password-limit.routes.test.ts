@@ -69,6 +69,7 @@ function makeSession(): Session {
   return {
     id: "00000000-0000-4000-8000-000000000002",
     userId: USER_ID,
+    deviceId: "00000000-0000-4000-8000-000000000003",
     tokenHash: "created",
     userAgent: null,
     ipAddress: null,

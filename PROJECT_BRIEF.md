@@ -4,7 +4,7 @@ This is the starting point for anyone, human or AI, joining the project. It says
 
 - **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done except for the CDN: search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader).
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** stage 5. Ticket sharing, returns and the waitlist are done. Next is check-in, followed by ticket PDFs, background jobs and crash tests. Hosting comes after it, and the CDN for posters waits until then.
+- **Next step:** stage 5. Ticket sharing, returns, the waitlist, check-in, ticket PDFs and the account page are done. Next are background jobs and crash tests. Hosting comes after it, and the CDN for posters waits until then.
 
 Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
 
@@ -32,6 +32,7 @@ FairSeat is a web app for buying numbered seats at high-demand live events: conc
 **Buyers**
 
 - Sign up and log in
+- An account page: name, password, signed-in devices, and becoming an organizer
 - Search and browse events
 - Live seat map, where seats change to held or sold on everyone's screen
 - 10-minute seat holds that release automatically
@@ -145,9 +146,9 @@ Browser ──▶ CDN (posters, static files)
    ├──▶ API 2 ─┼──▶ PgBouncer ──▶ PostgreSQL (source of truth)
    └──▶ API 3 ─┤
                ├──▶ Redis (cache, rate limits, pub/sub, job queue)
-               └──▶ Object storage (posters, ticket PDFs)
+               └──▶ Object storage (posters)
 
- Worker (BullMQ) ──▶ emails, PDFs, refunds, waitlist offers, cleanup
+ Worker (BullMQ) ──▶ emails, refunds, waitlist offers, cleanup
 ```
 
 **Stack:** React, Vite, TypeScript, Tailwind CSS and TanStack Query on the frontend. Node.js, Express, TypeScript, Zod, Prisma and PostgreSQL on the backend. Then Redis, BullMQ, Nginx, PgBouncer, S3-compatible storage and Docker Compose. Vitest for tests and k6 for load tests.
@@ -160,13 +161,13 @@ Browser ──▶ CDN (posters, static files)
 | Idempotency | No double charges or duplicate tickets | 1 |
 | Indexing, query complexity | Event search | 2 |
 | Caching | Event pages and search results | 2 |
-| Object storage, CDN | Posters, later ticket PDFs | 2, 5 |
+| Object storage, CDN | Posters | 2 |
 | Load balancing, proxy, gateway | Nginx in front of three API servers | 3 |
 | Connection pooling | Many servers sharing limited Postgres connections | 3 |
 | SSE, compared with WebSocket and polling | Seat map and queue position, since updates flow one way | 1, 3, 4 |
 | Rate limiting | Shared limits per account and IP address | 4 |
 | Leader election | One server admits people from the waiting room | 4 |
-| Message queues | Emails, PDFs, refunds and offers | 5 |
+| Message queues | Emails, refunds and offers | 5 |
 | CAP theorem | Booking refuses requests rather than risk a double sale. Browsing may show slightly old data. | 3 onwards |
 | Event history and a light CQRS | Append-only ticket history, plus a separate fast view for the seat map | 5 |
 
@@ -225,12 +226,13 @@ This stops people gaining from speed or repeated requests. It does not stop some
 
 1. The organizer scans the QR code, which holds the ticket ID, the QR version and a signature.
 2. The server checks the signature, that the version is current and that the ticket belongs to this event.
-3. One conditional update marks the ticket as used, so scanning the same code twice admits one person.
+3. It locks the ticket and marks it as used, so scanning the same code twice admits one person. Each scan has its own ID, so repeating a request after a lost answer is safe.
+4. Check-in opens 24 hours before the event, when returns close.
 
 ### Files
 
 - Posters upload straight from the browser using a presigned URL. The API checks permission first, and the file's type and size afterwards.
-- Ticket PDFs are private. The API checks ownership, then returns a link that expires in a few minutes.
+- Ticket PDFs are private. The API checks ownership, then creates the PDF and sends it. It is never stored, because a stored one would be out of date after the ticket is shared.
 - Postgres stores only the file path.
 
 ## 9. Draft data model
@@ -252,7 +254,7 @@ Money is stored as whole numbers in the smallest unit (paise or cents), and time
 | `refunds` | payment, returned ticket (empty for a whole-booking refund), amount, reason, status, attempts, next attempt at |
 | `idempotency_keys` | user, key, request hash, status, response |
 | `webhook_events` | provider event ID, received at |
-| `tickets` | booking seat, owner, status (`VALID`, `RETURNED`), QR version, checked in at |
+| `tickets` | booking seat, owner, status (`VALID`, `RETURNED`), QR version, checked in at, check-in ID |
 | `ticket_history` | ticket, what happened, who did it, QR version, when (append-only) |
 | `ticket_transfers` | ticket, hash of the claim token, expiry, cancelled at, claimed at, claimed by |
 | `waitlist_entries` | event, user, joined at, status |

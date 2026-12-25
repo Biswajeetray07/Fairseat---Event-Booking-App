@@ -1,3 +1,4 @@
+import { TextLink } from "../../components/ui/TextLink";
 import { LegalPage, LegalSection } from "./LegalPage";
 
 export function PrivacyPage() {
@@ -13,8 +14,14 @@ export function PrivacyPage() {
         </p>
         <p>
           When you use the site we store the seats you hold, your bookings, your test payments and
-          your tickets. For each device you sign in on, we also store its browser name and IP
-          address, so that a stolen sign in can be noticed and ended.
+          your tickets, and when a ticket was used to enter an event. For each device you sign in
+          on, we also store its browser name and IP address. You can see them on{" "}
+          <TextLink to="/account">your account page</TextLink>, and sign out a device you do not
+          recognize.
+        </p>
+        <p>
+          Organizers can scan tickets with their camera. The pictures are read in their browser, and
+          we never receive them.
         </p>
       </LegalSection>
 
@@ -32,8 +39,9 @@ export function PrivacyPage() {
 
       <LegalSection title="Email">
         <p>
-          We email you only the codes you ask for: one to confirm your address when you sign up, and
-          one when you reset your password.
+          We email you the codes you ask for: one to confirm your address when you sign up, and one
+          when you reset your password. If you join a waitlist, we also email you when there is a
+          ticket for you.
         </p>
       </LegalSection>
 

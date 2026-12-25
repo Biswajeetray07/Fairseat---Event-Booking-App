@@ -10,6 +10,16 @@ export function fetchTicket(id: string, signal: AbortSignal): Promise<Ticket> {
   return api(`/api/tickets/${encodeURIComponent(id)}`, { auth: true, signal });
 }
 
+/** The ticket as a PDF, with the date in the visitor's own time zone. */
+export function fetchTicketPdf(id: string): Promise<Blob> {
+  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
+  return api(`/api/tickets/${encodeURIComponent(id)}/pdf`, {
+    query: { timeZone },
+    auth: true,
+    isFile: true,
+  });
+}
+
 /** Creates a link that gives the ticket away. The one before stops working. */
 export function shareTicket(id: string): Promise<ShareLink> {
   return api(`/api/tickets/${encodeURIComponent(id)}/share`, { method: "POST", auth: true });

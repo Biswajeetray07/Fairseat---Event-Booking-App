@@ -75,6 +75,8 @@ model PendingRegistration {
 model Session {
   id        String    @id @default(uuid())
   userId    String
+  /// Stays the same when a sign in is renewed, which replaces the session
+  deviceId  String    @default(uuid())
   tokenHash String    @unique
   userAgent String?
   ipAddress String?
@@ -466,8 +468,12 @@ model Ticket {
   ownerId       String
   status        TicketStatus @default(VALID)
   /// Raising it makes the old QR code invalid
-  qrVersion     Int      @default(1)
-  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  qrVersion     Int          @default(1)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+  /// When someone came in with it. After that, it cannot be shared or used again.
+  checkedInAt   DateTime?    @db.Timestamptz(3)
+  /// Which scan that was. If its answer got lost, the app can safely ask again.
+  checkInId     String?
 
   bookingSeat BookingSeat          @relation(fields: [bookingSeatId], references: [id], onDelete: Cascade)
   owner       User                 @relation(fields: [ownerId], references: [id])
@@ -487,6 +493,8 @@ enum TicketChange {
   CLAIMED
   /// Someone else bought it from the waitlist, so it is not valid any more
   RETURNED
+  /// Someone came in with it
+  CHECKED_IN
 }
 
 /// Everything that ever happened to a ticket, oldest first. A trigger in the ticket_sharing
@@ -495,7 +503,7 @@ model TicketHistoryEntry {
   id        Int          @id @default(autoincrement())
   ticketId  String
   change    TicketChange
-  /// The owner from then on, or the last one if it was returned
+  /// The owner from then on, or the last one if it was returned or used
   userId    String
   /// The version of the QR code from then on
   qrVersion Int

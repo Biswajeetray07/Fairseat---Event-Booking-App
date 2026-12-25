@@ -41,6 +41,7 @@ function TicketRow({ ticket }: { ticket: Ticket }) {
         </h3>
         <span className="caption-2 text-ink-secondary">
           {ticket.section} · {ticket.tier}
+          {ticket.checkedInAt && " · Used"}
           {ticket.share && " · Waiting for a friend"}
           {ticket.isListed && " · Offered for return"}
         </span>

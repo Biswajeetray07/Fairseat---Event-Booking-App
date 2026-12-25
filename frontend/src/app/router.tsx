@@ -1,5 +1,6 @@
 import { createBrowserRouter } from "react-router";
 import { AppLayout } from "../components/layout/AppLayout";
+import { AccountPage } from "../features/account/AccountPage";
 import { ConfirmEmailPage } from "../features/auth/ConfirmEmailPage";
 import { ForgotPasswordPage } from "../features/auth/ForgotPasswordPage";
 import { GuestOnly } from "../features/auth/GuestOnly";
@@ -9,6 +10,7 @@ import { SignInPage } from "../features/auth/SignInPage";
 import { SignUpPage } from "../features/auth/SignUpPage";
 import { BookingPage } from "../features/bookings/BookingPage";
 import { BookingsPage } from "../features/bookings/BookingsPage";
+import { CheckInPage } from "../features/check-in/CheckInPage";
 import { DemoPage } from "../features/demo/DemoPage";
 import { EventPage } from "../features/events/EventPage";
 import { EventsPage } from "../features/events/EventsPage";
@@ -56,6 +58,7 @@ export const router = createBrowserRouter([
         element: <RequireAuth />,
         children: [
           { path: "events/:id/waiting-room", element: <WaitingRoomPage /> },
+          { path: "account", element: <AccountPage /> },
           { path: "bookings", element: <BookingsPage /> },
           { path: "bookings/:id", element: <BookingPage /> },
           { path: "tickets", element: <TicketsPage /> },
@@ -67,6 +70,7 @@ export const router = createBrowserRouter([
               { path: "organizer/events/new", element: <CreateEventPage /> },
               { path: "organizer/events/:id", element: <OrganizerEventPage /> },
               { path: "organizer/events/:id/edit", element: <EditEventPage /> },
+              { path: "organizer/events/:id/check-in", element: <CheckInPage /> },
             ],
           },
         ],
