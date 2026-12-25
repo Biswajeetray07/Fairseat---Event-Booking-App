@@ -1,4 +1,5 @@
 import { serverFieldErrors } from "../../lib/api-errors";
+import { fromLocalInput, OWN_TIME_ZONE, toLocalInput } from "../../lib/time-zone";
 import type { EventCategory } from "../events/events.types";
 import type { EventInput, OwnEventDetail } from "./organizer.types";
 
@@ -32,7 +33,8 @@ export interface EventDraft {
   category: EventCategory;
   venue: string;
   city: string;
-  /** Both are in the format of a "datetime-local" input, in the organizer's own time zone. */
+  timeZone: string;
+  /** Both are in the format of a "datetime-local" input, as the clocks at the venue show them. */
   startsAt: string;
   salesOpenAt: string;
   ticketLimit: string;
@@ -63,18 +65,12 @@ export function emptyDraft(): EventDraft {
     category: "CONCERT",
     venue: "",
     city: "",
+    timeZone: OWN_TIME_ZONE,
     startsAt: "",
     salesOpenAt: "",
     ticketLimit: "5",
     ...startingLayout(),
   };
-}
-
-/** "2027-03-14T13:30:00.000Z" becomes "2027-03-14T19:00" for someone in India. */
-function toLocalInput(isoDate: string): string {
-  const date = new Date(isoDate);
-  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
-  return shifted.toISOString().slice(0, 16);
 }
 
 /** For changing a draft. The API does not send the old sections, so the layout starts empty. */
@@ -85,8 +81,9 @@ export function draftFrom(event: OwnEventDetail): EventDraft {
     category: event.category,
     venue: event.venue,
     city: event.city,
-    startsAt: toLocalInput(event.startsAt),
-    salesOpenAt: toLocalInput(event.salesOpenAt),
+    timeZone: event.timeZone,
+    startsAt: toLocalInput(event.startsAt, event.timeZone),
+    salesOpenAt: toLocalInput(event.salesOpenAt, event.timeZone),
     ticketLimit: String(event.ticketLimit),
     ...startingLayout(),
   };
@@ -146,8 +143,8 @@ export function validateDetails(draft: EventDraft, now: number): DraftErrors {
     wholeNumber(draft.ticketLimit, 1, 10) === null && "Enter a whole number from 1 to 10",
   );
 
-  const startsAt = Date.parse(draft.startsAt);
-  const salesOpenAt = Date.parse(draft.salesOpenAt);
+  const startsAt = fromLocalInput(draft.startsAt, draft.timeZone);
+  const salesOpenAt = fromLocalInput(draft.salesOpenAt, draft.timeZone);
   if (Number.isNaN(startsAt)) errors.startsAt = "Choose a date and time";
   else if (startsAt <= now) errors.startsAt = "The event must start in the future";
   if (Number.isNaN(salesOpenAt)) errors.salesOpenAt = "Choose a date and time";
@@ -200,9 +197,10 @@ export function toEventInput(draft: EventDraft, includeLayout: boolean): EventIn
     category: draft.category,
     venue: draft.venue.trim(),
     city: draft.city.trim(),
-    // Turns the organizer's local time into an exact moment
-    startsAt: new Date(draft.startsAt).toISOString(),
-    salesOpenAt: new Date(draft.salesOpenAt).toISOString(),
+    timeZone: draft.timeZone,
+    // Turns the time at the venue into an exact moment
+    startsAt: new Date(fromLocalInput(draft.startsAt, draft.timeZone)).toISOString(),
+    salesOpenAt: new Date(fromLocalInput(draft.salesOpenAt, draft.timeZone)).toISOString(),
     ticketLimit: Number(draft.ticketLimit),
   };
   if (!includeLayout) return input;

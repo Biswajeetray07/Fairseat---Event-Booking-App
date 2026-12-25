@@ -50,7 +50,11 @@ export function ProfileSection({ user }: { user: CurrentUser }) {
           label="Name"
           name="name"
           autoComplete="name"
-          hint="Optional. We use it to greet you in emails."
+          hint={
+            user.role === "ORGANIZER"
+              ? "Optional. We use it to greet you in emails, and buyers see it on the pages of your events."
+              : "Optional. We use it to greet you in emails."
+          }
           value={name}
           error={error}
           onChange={(event) => {

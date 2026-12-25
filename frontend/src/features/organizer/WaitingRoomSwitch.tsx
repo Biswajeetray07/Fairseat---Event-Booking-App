@@ -30,8 +30,8 @@ export function WaitingRoomSwitch({ event }: { event: OwnEventDetail }) {
         </p>
         {event.waitingRoom && (
           <p className="body-3 text-ink-secondary">
-            Buyers can join from {formatDateTime(event.waitingRoom.opensAt)}, an hour before sales
-            open.
+            Buyers can join from {formatDateTime(event.waitingRoom.opensAt, event.timeZone)}, an
+            hour before sales open.
           </p>
         )}
       </div>

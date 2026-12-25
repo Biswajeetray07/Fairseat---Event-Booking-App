@@ -16,6 +16,7 @@ const TICKET = {
     where: { status: "LISTED" },
     select: {
       id: true,
+      withdrawnAt: true,
       /** Someone from the waitlist is deciding, unless the time has run out. */
       offers: { where: { status: "OFFERED" }, select: { expiresAt: true } },
     },
@@ -34,7 +35,16 @@ const TICKET = {
       booking: {
         select: {
           userId: true,
-          event: { select: { id: true, title: true, venue: true, city: true, startsAt: true } },
+          event: {
+            select: {
+              id: true,
+              title: true,
+              venue: true,
+              city: true,
+              startsAt: true,
+              timeZone: true,
+            },
+          },
         },
       },
     },
@@ -165,10 +175,22 @@ export class TicketsRepository {
     });
   }
 
+  /** The caller must hold the lock on the ticket. */
+  async undoCheckIn(
+    tx: Prisma.TransactionClient,
+    { id, ownerId, qrVersion }: LockedTicket,
+    now: Date,
+  ): Promise<void> {
+    await tx.ticket.update({ where: { id }, data: { checkedInAt: null, checkInId: null } });
+    await tx.ticketHistoryEntry.create({
+      data: { ticketId: id, change: "CHECK_IN_UNDONE", userId: ownerId, qrVersion, createdAt: now },
+    });
+  }
+
   /** Soonest event first, and seat by seat within an event. */
-  async findByOwner(ownerId: string): Promise<TicketRecord[]> {
+  async findByOwner(ownerId: string, eventId?: string): Promise<TicketRecord[]> {
     return prisma.ticket.findMany({
-      where: { ownerId, status: "VALID" },
+      where: { ownerId, status: "VALID", bookingSeat: { booking: { eventId } } },
       orderBy: [
         { bookingSeat: { booking: { event: { startsAt: "asc" } } } },
         { bookingSeat: { seatId: "asc" } },

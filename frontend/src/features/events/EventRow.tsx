@@ -12,7 +12,7 @@ interface EventRowProps {
 }
 
 export function EventRow({ event, now }: EventRowProps) {
-  const { day, month } = formatDayAndMonth(event.startsAt);
+  const { day, month } = formatDayAndMonth(event.startsAt, event.timeZone);
   const { label, icon: CategoryIcon } = EVENT_CATEGORIES[event.category];
   const isOnSale = Date.parse(event.salesOpenAt) <= now;
 
@@ -45,7 +45,7 @@ export function EventRow({ event, now }: EventRowProps) {
         <ul className="body-6 flex flex-col gap-x-6 gap-y-1 text-ink-secondary md:flex-row md:flex-wrap">
           <li className="flex items-center gap-2">
             <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
-            {formatDateTime(event.startsAt)}
+            {formatDateTime(event.startsAt, event.timeZone)}
           </li>
           <li className="flex items-center gap-2">
             <MapPinIcon size={16} className="shrink-0" aria-hidden="true" />
@@ -62,7 +62,9 @@ export function EventRow({ event, now }: EventRowProps) {
         <p className="body-4 tabular-nums">
           From {formatMoney(event.startingPrice, event.currency)}
         </p>
-        {!isOnSale && <Badge tone="warning">On sale {formatDateTime(event.salesOpenAt)}</Badge>}
+        {!isOnSale && (
+          <Badge tone="warning">On sale {formatDateTime(event.salesOpenAt, event.timeZone)}</Badge>
+        )}
       </div>
     </article>
   );

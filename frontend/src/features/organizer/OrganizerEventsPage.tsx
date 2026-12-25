@@ -32,7 +32,7 @@ function OwnEventRow({ event }: { event: OwnEvent }) {
         <ul className="body-6 flex flex-col gap-x-6 gap-y-1 text-ink-secondary md:flex-row md:flex-wrap">
           <li className="flex items-center gap-2">
             <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
-            {formatDateTime(event.startsAt)}
+            {formatDateTime(event.startsAt, event.timeZone)}
           </li>
           <li className="flex items-center gap-2">
             <MapPinIcon size={16} className="shrink-0" aria-hidden="true" />

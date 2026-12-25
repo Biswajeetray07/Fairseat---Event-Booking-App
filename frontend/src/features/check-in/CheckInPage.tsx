@@ -1,5 +1,5 @@
 import { CalendarXIcon } from "@phosphor-icons/react";
-import { useEffect } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useParams } from "react-router";
 import { ButtonLink } from "../../components/ui/ButtonLink";
 import { FormMessage } from "../../components/ui/FormMessage";
@@ -11,46 +11,98 @@ import type { OwnEventDetail } from "../organizer/organizer.types";
 import { OrganizerPageFrame } from "../organizer/OrganizerPageFrame";
 import { OwnEventLoader } from "../organizer/OwnEventLoader";
 import { CameraScanner } from "./CameraScanner";
-import { useCheckIn, useCheckInProgress } from "./check-in.hooks";
+import { useCheckIn, useCheckInGroup, useCheckInProgress } from "./check-in.hooks";
+import type { Scan, TicketSeat } from "./check-in.types";
+import { LastCheckIn } from "./LastCheckIn";
 import { ManualEntry } from "./ManualEntry";
 import { ScanResult } from "./ScanResult";
 
 /** Enough to look up and read the seat. Whoever is faster can tap "Next ticket". */
 const ACCEPTED_SHOWN_MS = 3_000;
 
+interface LetIn {
+  checkInId: string;
+  seats: TicketSeat[];
+}
+
 /**
  * One ticket after the other: scan it, and show the answer. After a valid ticket it moves on by
- * itself. Everything else waits for a tap, because someone has to be stopped or helped.
+ * itself. Everything else waits for a tap, because someone has to be stopped or helped, or a group
+ * has more tickets on the same phone.
  */
 function Door({ eventId }: { eventId: string }) {
-  const checkIn = useCheckIn(eventId);
-  const { data, error, variables, isSuccess, reset } = checkIn;
+  const one = useCheckIn(eventId);
+  const group = useCheckInGroup(eventId);
+  const [lastLetIn, setLastLetIn] = useState<LetIn | null>(null);
+  const { reset: resetOne } = one;
+  const { reset: resetGroup } = group;
 
+  const next = useCallback(() => {
+    resetOne();
+    resetGroup();
+  }, [resetOne, resetGroup]);
+
+  const movesOn = group.isIdle ? one.data?.others.length === 0 : group.isSuccess;
   useEffect(() => {
-    if (!isSuccess) return;
-    const timer = setTimeout(reset, ACCEPTED_SHOWN_MS);
+    if (!movesOn) return;
+    const timer = setTimeout(next, ACCEPTED_SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [isSuccess, reset]);
+  }, [movesOn, next]);
 
-  function check(code: string): void {
-    checkIn.mutate({ code, checkInId: crypto.randomUUID() });
+  function send(scan: Scan): void {
+    one.mutate(scan, {
+      onSuccess: (ticket) => setLastLetIn({ checkInId: scan.checkInId, seats: [ticket] }),
+    });
   }
+
+  function letInOthers(): void {
+    if (!one.variables) return;
+    const { checkInId } = one.variables;
+    group.mutate(checkInId, {
+      onSuccess: (tickets) => setLastLetIn({ checkInId, seats: tickets }),
+    });
+  }
+
+  const check = (code: string) => send({ code, checkInId: crypto.randomUUID() });
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-col gap-6">
       {/* The answer covers the camera, which stays on for the next ticket */}
       <div className="grid *:[grid-area:1/1]">
-        <CameraScanner isActive={checkIn.isIdle} onScan={check} />
-        {!checkIn.isIdle && (
+        <CameraScanner isActive={one.isIdle} onScan={check} />
+        {!one.isIdle && (
           <ScanResult
-            answer={checkIn.isPending ? null : error ? { error } : data ? { ticket: data } : null}
-            onNext={reset}
+            answer={
+              group.isPending
+                ? { type: "checking", text: "Checking in the others" }
+                : group.isError
+                  ? { type: "group-failed", error: group.error }
+                  : group.isSuccess
+                    ? { type: "group", tickets: group.data }
+                    : one.isError
+                      ? { type: "failed", error: one.error }
+                      : one.isSuccess
+                        ? { type: "one", ticket: one.data }
+                        : { type: "checking", text: "Checking the ticket" }
+            }
+            onNext={next}
             // The same scan as before, in case the server did let them in
-            onRetry={() => variables && checkIn.mutate(variables)}
+            onRetry={group.isError ? letInOthers : () => one.variables && send(one.variables)}
+            onLetInOthers={letInOthers}
           />
         )}
       </div>
-      <ManualEntry disabled={!checkIn.isIdle} onSubmit={check} />
+      {lastLetIn && (
+        <LastCheckIn
+          key={lastLetIn.checkInId}
+          eventId={eventId}
+          checkInId={lastLetIn.checkInId}
+          seats={lastLetIn.seats}
+          disabled={one.isPending || group.isPending}
+          onUndo={next}
+        />
+      )}
+      <ManualEntry disabled={!one.isIdle} onSubmit={check} />
       <p className="caption-2 text-ink-tertiary">
         The picture from your camera stays in this browser. To check people in at several doors,
         open this page on more devices with the same account.
@@ -83,8 +135,8 @@ function CheckInView({ event }: { event: OwnEventDetail }) {
       )}
       {progress.data && !isOpen && (
         <FormMessage tone="info">
-          Check in opens on {formatDateTime(progress.data.opensAt)}, 24 hours before the event.
-          Until then, tickets can still be returned and sold to someone else.
+          Check in opens on {formatDateTime(progress.data.opensAt, event.timeZone)}, 24 hours before
+          the event. Until then, tickets can still be returned and sold to someone else.
         </FormMessage>
       )}
       {isOpen && <Door eventId={event.id} />}

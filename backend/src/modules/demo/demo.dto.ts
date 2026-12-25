@@ -4,6 +4,7 @@ import {
   DEMO_BOTS,
   DEMO_BUYERS,
   DEMO_SEATS,
+  LOST_RUN_SECONDS,
   RUN_LIMIT_SECONDS,
 } from "./demo.constants.js";
 
@@ -49,8 +50,16 @@ export interface DemoDTO {
   run: DemoRunDTO | null;
 }
 
+const secondsAfter = (time: Date, seconds: number) => new Date(time.getTime() + seconds * 1000);
+
+function nextStart({ startedAt, finishedAt }: DemoRun): Date {
+  return finishedAt
+    ? secondsAfter(finishedAt, COOLDOWN_SECONDS)
+    : secondsAfter(startedAt, LOST_RUN_SECONDS);
+}
+
 export function toDemoDTO(run: DemoRun | null, now = new Date()): DemoDTO {
-  const nextStartAt = run && new Date(run.startedAt.getTime() + COOLDOWN_SECONDS * 1000);
+  const nextStartAt = run && nextStart(run);
   // A server that crashed in the middle of a run never said that it is over
   const endsBy = run ? run.startedAt.getTime() + (RUN_LIMIT_SECONDS + 15) * 1000 : 0;
 

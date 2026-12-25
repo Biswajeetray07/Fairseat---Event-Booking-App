@@ -4,6 +4,7 @@ import { RETRY_SAFELY } from "../../lib/retry";
 import {
   changeReturn,
   claimTicket,
+  fetchEventTicketsPdf,
   fetchSharedTicket,
   fetchTicket,
   fetchTicketPdf,
@@ -46,6 +47,10 @@ export function useTicket(id: string) {
 /** Loaded again for every click, because an older file could have a code that stopped working. */
 export function useTicketPdf(id: string) {
   return useMutation({ ...RETRY_SAFELY, mutationFn: () => fetchTicketPdf(id) });
+}
+
+export function useEventTicketsPdf(eventId: string) {
+  return useMutation({ ...RETRY_SAFELY, mutationFn: () => fetchEventTicketsPdf(eventId) });
 }
 
 export function useShareTicket(id: string) {

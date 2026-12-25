@@ -20,6 +20,7 @@ export class ReturnOffersService {
    */
   async handOut(): Promise<void> {
     await returnOffersRepository.closeExpired();
+    await returnOffersRepository.closeWithdrawn();
 
     const finishedEvents = new Set<string>();
     for (const free of await returnOffersRepository.findFree()) {

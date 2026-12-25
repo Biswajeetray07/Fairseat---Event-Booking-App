@@ -7,7 +7,7 @@ import type { CreateEventInput } from "../src/modules/events/events.validator.js
 import { cache } from "../src/service/cache/cache.service.js";
 
 // Fills the development database with demo accounts and events. Running it again replaces
-// the demo organizer's events and leaves everyone else's data alone.
+// the demo organizer's events, except for those that someone has bought tickets for.
 
 /** Everyone can read this one on GitHub, so set DEMO_PASSWORD for a database that is online. */
 const PUBLIC_PASSWORD = "Demo-Pass-123";
@@ -99,7 +99,11 @@ async function seed(): Promise<void> {
   );
   const buyer = await saveAccount("buyer@fairseat.local", "Demo Buyer", "BUYER", passwordHash);
 
-  await prisma.event.deleteMany({ where: { organizerId: organizer.id } });
+  await prisma.event.deleteMany({
+    where: { organizerId: organizer.id, bookings: { none: { status: "CONFIRMED" } } },
+  });
+  const keptCount = await prisma.event.count({ where: { organizerId: organizer.id } });
+  if (keptCount > 0) console.log(`Kept ${keptCount} older events that have paid bookings`);
   for (const input of events) {
     const { id } = await eventsService.create(organizer.id, input);
     const event = await eventsService.publish(id, organizer.id);

@@ -1,11 +1,18 @@
-import { returnsCloseAt } from "../ticket-returns/ticket-returns.schedule.js";
+import { isStillOnOffer, returnsCloseAt } from "../ticket-returns/ticket-returns.schedule.js";
 import { createManualCode } from "./tickets.manual-code.js";
 import { createQrCode } from "./tickets.qr.js";
 import type { TicketRecord } from "./tickets.repository.js";
 
 export interface TicketDTO {
   id: string;
-  event: { id: string; title: string; venue: string; city: string; startsAt: Date };
+  event: {
+    id: string;
+    title: string;
+    venue: string;
+    city: string;
+    startsAt: Date;
+    timeZone: string;
+  };
   section: string;
   rowLabel: string;
   number: number;
@@ -27,12 +34,11 @@ export interface TicketDTO {
 
 export function toTicketDTO(ticket: TicketRecord): TicketDTO {
   const { price, seat, booking } = ticket.bookingSeat;
-  const { id, title, venue, city, startsAt } = booking.event;
   const [link] = ticket.transfers;
   const now = new Date();
   return {
     id: ticket.id,
-    event: { id, title, venue, city, startsAt },
+    event: booking.event,
     section: seat.section,
     rowLabel: seat.rowLabel,
     number: seat.number,
@@ -43,6 +49,8 @@ export function toTicketDTO(ticket: TicketRecord): TicketDTO {
     manualCode: createManualCode(ticket),
     checkedInAt: ticket.checkedInAt,
     share: link && link.expiresAt > now ? { expiresAt: link.expiresAt } : null,
-    isListed: ticket.returns.length > 0 && now < returnsCloseAt(startsAt),
+    isListed:
+      ticket.returns.some((open) => isStillOnOffer(open, now)) &&
+      now < returnsCloseAt(booking.event.startsAt),
   };
 }

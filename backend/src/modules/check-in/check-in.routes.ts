@@ -23,3 +23,17 @@ checkInRouter.post(
   validate(checkInSchema),
   checkInController.checkIn,
 );
+checkInRouter.post(
+  "/:id/check-ins/:checkInId/group",
+  authenticate,
+  requireRole("ORGANIZER"),
+  checkInLimit,
+  checkInController.checkInGroup,
+);
+checkInRouter.delete(
+  "/:id/check-ins/:checkInId",
+  authenticate,
+  requireRole("ORGANIZER"),
+  checkInLimit,
+  checkInController.undo,
+);

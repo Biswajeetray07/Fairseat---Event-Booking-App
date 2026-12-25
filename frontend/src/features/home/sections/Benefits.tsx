@@ -29,7 +29,7 @@ const BENEFITS: Benefit[] = [
     icon: ClockCountdownIcon,
     title: "10 minutes to pay",
     description:
-      "Your seats are held from the moment you pick them. A countdown shows how long you have, and nobody else can take them in that time.",
+      "Once you hold your seats, nobody else can take them. A countdown shows how long you have to pay for them.",
     width: "md:col-span-5",
   },
   {

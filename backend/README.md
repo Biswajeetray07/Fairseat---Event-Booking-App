@@ -20,10 +20,16 @@ For `DATABASE_URL`, turn connection pooling off in Neon's connection window and 
 
 Create each secret with `node -e "console.log(crypto.randomBytes(32).toString('hex'))"`.
 
-- API: http://localhost:4000/healthz
+- API: http://localhost:4000/healthz. It answers 503 only if the database cannot be reached. If all connections are in use, it says `busy` with a 200, because restarting a server in the middle of a rush would only make it worse.
 - Test inbox: http://localhost:8025. Every email the app sends locally ends up here.
 
 To run the API and the web app at one address, as they will run online, build the web app with `npm run build` in `frontend/`. Then start the API with `SERVE_WEB_APP=true` and `CORS_ORIGIN=http://localhost:4000`, and open http://localhost:4000.
+
+### Settings that are checked online
+
+With `NODE_ENV=production`, the API refuses to start with settings that are only fine on a laptop, and says which ones: a `CORS_ORIGIN` without HTTPS, no `TRUST_PROXY`, rate limits that are off, the fake payment provider, a local mail server, or the storage key from `.env.example`. The load tests run in production mode on purpose, so they set `ALLOW_UNSAFE_SETTINGS=true`. Never set that online.
+
+`TRUST_PROXY` is the number of proxies in front of the API. If it is too low, all visitors seem to have the same address and share one rate limit. If it is too high, a visitor can make up an address and get around the limits.
 
 ### Run three API servers
 
@@ -64,7 +70,7 @@ PgBouncer can give every transaction another connection, so the code must not de
 | `npm run cluster:up` / `npm run cluster:down` | Starts or stops three API servers behind Nginx, in Docker |
 | `npm run storage:setup` | Creates the bucket for posters, and lets browsers upload to it and everyone read from it. Needed once. |
 | `npm run db:migrate` | Creates and applies a migration after `schema.prisma` changes |
-| `npm run db:seed` | Creates demo accounts and three events, and prints the sign-in details. Running it again replaces those events. |
+| `npm run db:seed` | Creates demo accounts and three events, and prints the sign-in details. Running it again replaces those events, except for the ones that someone has bought tickets for. |
 | `npm run check` | Runs lint, type checks and tests. Needs the database and Redis. |
 | `npm run test:pgbouncer` | Runs the tests through PgBouncer, with a temporary database in Docker. Needs Docker, but not Neon. |
 | `npm run format` | Formats the code |
@@ -156,9 +162,11 @@ Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The 
 | `GET /api/organizer/events` | Organizer | Their own events, drafts included |
 | `GET /api/organizer/events/:id` | Organizer | One of their own events |
 | `GET /api/organizer/events/:id/stats` | Organizer | Seats sold, held and free, and revenue, in total and per price tier |
-| `POST /api/organizer/events` | Organizer | Creates a draft with all its seats |
+| `POST /api/organizer/events` | Organizer | Creates a draft with all its seats. `EVENT_LIMIT` (422) with 100 drafts and upcoming events. |
 | `PATCH /api/organizer/events/:id` | Organizer | Changes a draft. A new `layout` replaces every seat. |
+| `DELETE /api/organizer/events/:id` | Organizer | Deletes a draft with its seats and poster. `EVENT_PUBLISHED` (409) for a published event. |
 | `POST /api/organizer/events/:id/publish` | Organizer | Makes the event public. It cannot be changed afterwards. |
+| `PUT /api/organizer/events/:id/sales` | Organizer | Pauses ticket sales or lets them go on: `{ "paused": true }`. `EVENT_NOT_PUBLISHED` (409) for a draft. |
 | `PUT /api/organizer/events/:id/waiting-room` | Organizer | Turns the waiting room on or off: `{ "enabled": true }`. Refused with `SALE_STARTED` (409) once the sale of a published event is open. |
 | `POST /api/organizer/events/:id/poster/upload` | Organizer | Returns a link for uploading a poster: `{ "contentType": "image/jpeg", "size": 240000 }`, with the size in bytes |
 | `PUT /api/organizer/events/:id/poster` | Organizer | Checks the uploaded file and makes it the poster: `{ "key": "..." }` |
@@ -174,6 +182,7 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
   "city": "Mumbai",
   "startsAt": "2027-03-14T19:00:00+05:30",
   "salesOpenAt": "2027-02-01T10:00:00+05:30",
+  "timeZone": "Asia/Kolkata",
   "layout": {
     "priceTiers": [
       { "name": "Gold", "price": 300000 },
@@ -186,6 +195,10 @@ The organizer describes blocks of seats, and the server creates each seat (5,000
   }
 }
 ```
+
+**Times.** Every moment is stored in UTC. `timeZone` is where the venue is, and `Asia/Kolkata` if it is left out. The web app and the PDFs show the times of an event as the clocks at the venue show them, and add the name of the zone for visitors from elsewhere. An offset such as `+05:30` is refused, because it is wrong for half of the year in many places.
+
+**Pausing sales** is for when something is wrong with an event that is on sale. Nobody can hold seats (`SALES_PAUSED`), nobody is let in from the waiting room, and returned tickets are not offered. Tickets that were sold stay valid, and people who are holding seats can still pay. The time of people who were already let in from the waiting room runs on.
 
 ### Cache
 
@@ -246,6 +259,8 @@ One API server leads, and does this every second for each event that is on sale:
 
 Whoever is let in has 2 minutes to come in, and then 10 minutes to hold seats. After that, or after paying, their turn is over and they can only join again at the back. Nothing has to run at that moment: a turn simply stops counting when its time is up. The numbers are in `waiting-room.constants.ts`. They are first guesses and have not been measured yet.
 
+**Known limit:** someone who is let in but does not come keeps their place for 2 minutes. If the last few free seats are waiting for such people, the line stands still until their time is over.
+
 ### Live news
 
 `/waiting-room/stream` sends the same small message to everyone when something changes: `{ nextPlace, lastPlace, seats }`. It says nothing about any person.
@@ -276,20 +291,23 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `POST /api/bookings/:id/payment` | Owner | Returns a `checkoutUrl` to pay at. Needs an `Idempotency-Key` header. |
 | `GET /api/tickets` | Signed in | Your tickets, soonest event first |
 | `GET /api/tickets/:id` | Owner | One ticket |
-| `GET /api/tickets/:id/pdf?timeZone=` | Owner | The ticket as a PDF. `timeZone` is for the date, such as `Asia/Kolkata`. Without it, the date is in UTC. |
+| `GET /api/tickets/pdf?eventId=` | Signed in | All your tickets for one event in one PDF, with a page for each |
+| `GET /api/tickets/:id/pdf` | Owner | One ticket as a PDF |
 | `POST /api/tickets/:id/share` | Owner | Creates a link that gives the ticket to a friend. Turns off the one before. |
 | `DELETE /api/tickets/:id/share` | Owner | Turns the link off |
 | `POST /api/ticket-claims/preview` | Anyone with the link | The event and the seat: `{ "token": "..." }` |
 | `POST /api/ticket-claims` | Signed in | Claims the ticket: `{ "token": "..." }` |
 | `GET /api/tickets/:id/return` | Owner | Whether the ticket can be returned, until when, for how much, and how many people are waiting |
 | `POST /api/tickets/:id/return` | Owner | Offers the ticket to the waitlist. Doing it again changes nothing. |
-| `DELETE /api/tickets/:id/return` | Owner | Takes it off offer again |
+| `DELETE /api/tickets/:id/return` | Owner | Takes it off offer again. If someone is deciding about it, they are the last one who can buy it, and `isEnding` is true until then. |
 | `GET /api/events/:id/waitlist` | Signed in | Your status, how many people are ahead of you, and the ticket that is offered to you, if there is one |
 | `POST /api/events/:id/waitlist` | Signed in | Joins the waitlist. Joining again changes nothing. |
 | `DELETE /api/events/:id/waitlist` | Signed in | Gives up your place |
 | `POST /api/return-offers/:id/booking` | Whoever it was offered to | Creates the booking to pay for, which ends together with the offer. Doing it again returns the same one. |
 | `DELETE /api/return-offers/:id` | Whoever it was offered to | Says no to a returned ticket. Doing it again changes nothing. |
-| `POST /api/organizer/events/:id/check-ins` | Organizer of the event | Lets one person in: `{ "code": "...", "checkInId": "a new UUID" }`. The same `checkInId` again gets the same answer. |
+| `POST /api/organizer/events/:id/check-ins` | Organizer of the event | Lets one person in: `{ "code": "...", "checkInId": "a new UUID" }`. The same `checkInId` again gets the same answer. `others` lists the unused tickets that the same person has. |
+| `POST /api/organizer/events/:id/check-ins/:checkInId/group` | Organizer of the event | Also lets in everyone in `others` |
+| `DELETE /api/organizer/events/:id/check-ins/:checkInId` | Organizer of the event | Takes back a scan with everyone it let in. Doing it again changes nothing. |
 | `GET /api/organizer/events/:id/check-ins` | Organizer of the event | How many tickets there are, how many were used, and when check-in opens |
 | `POST /api/webhooks/fake-pay` or `/stripe` | Payment provider | Reports a payment. Must be signed. |
 
@@ -301,6 +319,7 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `HOLD_LIMIT` | 429 | 3 unpaid holds for the event in an hour. `Retry-After` says how long to wait. |
 | `SALE_NOT_OPEN` | 403 | Sales have not opened yet |
 | `SALE_CLOSED` | 403 | The event has already started |
+| `SALES_PAUSED` | 403 | The organizer has paused ticket sales |
 | `BOOKING_CONFIRMED` | 409 | A paid booking cannot be released |
 | `HOLD_EXPIRED` | 409 | Less than a minute is left to pay, or the seats were released |
 | `IDEMPOTENCY_KEY_REQUIRED` | 400 | The `Idempotency-Key` header is missing or too short |
@@ -318,7 +337,6 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `RETURNS_CLOSED` | 403 | The event starts in less than 24 hours |
 | `WAITLIST_CLOSED` | 403 | The same, for joining the waitlist |
 | `SEATS_AVAILABLE` | 409 | There are free seats, so there is nothing to wait for |
-| `TICKET_OFFERED` | 409 | The seller cannot take a ticket back while someone else can buy it |
 | `OFFER_OVER` | 409 | The 10 minutes to buy the ticket have run out, or it was passed on |
 | `TICKET_INVALID` | 422 | We never made this code, or a typed code is not for this event |
 | `TICKET_FOR_OTHER_EVENT` | 409 | A real ticket, but for another event |
@@ -326,7 +344,9 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `TICKET_RETURNED` | 409 | The ticket was returned, and someone else has bought the seat |
 | `TICKET_USED` | 409 | Someone has already come in with this ticket. At check-in, `details` has the seat and the time. |
 | `CHECK_IN_NOT_OPEN` | 403 | The event starts in more than 24 hours |
+| `CHECK_IN_UNDONE` | 409 | A group cannot come in with a scan that was taken back |
 | `DEVICE_UNKNOWN` | 409 | The request to sign out every other device came without the cookie that tells which one to keep |
+| `TOO_MANY_STREAMS` | 429 or 503 | Too many live connections from one address (429), or on this server (503) |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
 
 ## Rush demo endpoints
@@ -335,7 +355,7 @@ The page `/demo` in the web app shows a sale selling out in about a minute, with
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `POST /api/demo/rush` | Anyone | Starts a run, or returns the one that is already going on. `DEMO_COOLDOWN` (429) until 3 minutes after the last start. |
+| `POST /api/demo/rush` | Anyone | Starts a run, or returns the one that is already going on. `DEMO_COOLDOWN` (429) until a minute after the last run has ended. |
 | `GET /api/demo/rush` | Anyone | The latest run and its numbers |
 
 - **What is real:** the waiting room, its leader, the seat locks, the bookings, the tickets and the live seat map. It is the same code that real buyers use.
@@ -404,6 +424,8 @@ Changing the password is limited to 10 in 15 minutes per person, and refreshing 
 
 Many people can share one address, for example on a campus. That is why buying is counted per person, and why the limits per address are high. An IPv6 connection usually gets a whole block of addresses, so all addresses in one /64 block count as one.
 
+Live connections stay open, so they have limits of their own on top: 500 at a time from one address, and 10,000 on one server. Each server counts for itself. The numbers are first guesses, and the server has not been tested with more than 1,000.
+
 - **All API servers share one count in Redis.** Adding one and reading the result is a single step there, so requests that arrive at the same moment cannot slip through.
 - **Without Redis, every server counts for itself.** Three servers then allow up to three times as much, but the limits are never off. If Redis restarts empty, the counts start again.
 - **No email address or registration token is kept in Redis,** only a hash.
@@ -447,7 +469,7 @@ A job on every server hands out the tickets every 5 seconds:
 - **Nobody loses their place because of our email.** If it never went out, or with less than 5 minutes left, a missed offer costs nothing. The ticket is offered to the others first, so it does not wait for the same person again and again.
 - **No leader is needed.** A server locks the event while it hands out one of its tickets, and other servers skip that event in the meantime. If a server crashes, the lock ends with its transaction, and the next server carries on. Two unique indexes are the last line of defence: one open offer per ticket, and one per person.
 - **The time ends on its own.** An offer stops counting at `expiresAt`, even if no job is running at that moment.
-- **The seller cannot take the ticket back while someone can buy it.** Taking it back and handing it out both lock the ticket, so only one of them works.
+- **The seller can always take the ticket back, but not from under someone's nose.** The person who is deciding keeps the time they were promised, and nobody is asked after them. Otherwise a long waitlist could keep the seller from ever getting the ticket back. Taking it back and handing it out both lock the ticket, so the seller always knows if someone can still buy it.
 - **Every offer is also sent by email,** through the [outbox](#background-jobs). Nobody is written to in the last minute of their offer.
 - **The last offer starts 10 minutes before returns close,** so everybody gets the full time.
 
@@ -469,21 +491,24 @@ The organizer opens the check-in page of the event and scans QR codes with the c
 
 - **A ticket lets one person in.** Checking in locks the ticket, so if several doors scan it at the same moment, one accepts it. The others see that it was used, and when.
 - **Asking again is safe.** The app gives every scan its own ID, which is saved with the ticket. If the answer gets lost and the app repeats the scan, the guest is let in and not told that their ticket was used. Another scan of the same ticket has another ID and is refused.
-- **The line keeps moving.** After a valid ticket, the page goes on to the next one by itself. A refused ticket stays on the screen until someone taps. A code that is still in front of the camera is not read a second time.
+- **A group can come in with one scan.** If the same person has more unused tickets for the event, the page offers to let in all of them. Every seat still has its own ticket. A ticket with a working link is left out, because a friend is supposed to come with it.
+- **A mistake can be taken back.** "Undo" makes the tickets of the last scan usable again, and `ticket_history` keeps both the scan and the undo.
+- **The line keeps moving.** After a valid ticket, the page goes on to the next one by itself, unless there is a group to decide about. A refused ticket stays on the screen until someone taps. A code that is still in front of the camera is not read a second time.
 - **Old codes are refused.** That covers a code from before the ticket was shared, and a ticket that was returned and sold.
 - **It opens 24 hours before the event, at the moment returns close.** A ticket that was used can therefore never be sold on.
 - **A used ticket stays with its owner.** It cannot be shared any more, and a link that was still open stops working. Claiming locks the ticket as well, so a friend cannot claim it during a scan.
-- **`npm run check:invariants` checks it:** one check-in at most for each ticket, and nothing after it.
+- **`npm run check:invariants` checks it:** a ticket has at most one check-in that was not undone, and nothing happens to it after that.
 
 **Known limits:**
 
 - It needs a connection. A door without one cannot know what the other doors have accepted.
+- A group is everyone whose ticket is still in the same account. Friends who have claimed theirs come in with their own code.
 - Everyone at the doors uses the organizer's own account. There are no separate accounts for staff.
 - Browsers only allow the camera on `localhost` and on pages with HTTPS.
 
 ### Background jobs
 
-Some work has nobody waiting for it: emails, refunds, asking the payment provider about payments, handing out returned tickets, and deleting old records. Every API server does it on the side. To keep it away from the servers that answer visitors, start them with `RUN_JOBS=false` and run `npm run worker`. Several workers can run at once. If no worker is running, the work waits in the database.
+Some work has nobody waiting for it: emails, refunds, asking the payment provider about payments, handing out returned tickets, and deleting old records, such as payment messages after 30 days. Every API server does it on the side. To keep it away from the servers that answer visitors, start them with `RUN_JOBS=false` and run `npm run worker`. Several workers can run at once. If no worker is running, the work waits in the database.
 
 **Emails use an outbox.** When a change needs an email, a row in `outbox_emails` is saved in the same transaction. A job sends it a few seconds later.
 

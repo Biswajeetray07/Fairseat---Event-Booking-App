@@ -24,7 +24,16 @@ const TRANSFER = {
           },
           booking: {
             select: {
-              event: { select: { id: true, title: true, venue: true, city: true, startsAt: true } },
+              event: {
+                select: {
+                  id: true,
+                  title: true,
+                  venue: true,
+                  city: true,
+                  startsAt: true,
+                  timeZone: true,
+                },
+              },
             },
           },
         },

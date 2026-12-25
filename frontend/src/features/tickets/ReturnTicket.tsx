@@ -14,7 +14,7 @@ function describeWaitlist(peopleWaiting: number): string {
   return `${formatNumber(peopleWaiting)} people are on the waitlist.`;
 }
 
-function describe(ticketReturn: TicketReturn, isShared: boolean): string {
+function describe(ticketReturn: TicketReturn, isShared: boolean, timeZone: string): string {
   const refund = formatMoney(ticketReturn.refundAmount, ticketReturn.currency);
 
   switch (ticketReturn.status) {
@@ -23,7 +23,10 @@ function describe(ticketReturn: TicketReturn, isShared: boolean): string {
     case "CLOSED":
       return "Tickets can only be resold until 24 hours before the event, so this one stays yours.";
     case "LISTED":
-      return `Your ticket is offered to the waitlist until ${formatDateTime(ticketReturn.closesAt)}. If someone buys it, you get ${refund} back and an email. Until then it stays yours, and the QR code keeps working. ${describeWaitlist(ticketReturn.peopleWaiting)}`;
+      if (ticketReturn.isEnding) {
+        return `We do not offer it to anyone else. The person who is deciding right now can still buy it, and then you get ${refund} back. If they do not, the ticket stays yours.`;
+      }
+      return `Your ticket is offered to the waitlist until ${formatDateTime(ticketReturn.closesAt, timeZone)}. If someone buys it, you get ${refund} back and an email. Until then it stays yours, and the QR code keeps working. ${describeWaitlist(ticketReturn.peopleWaiting)}`;
     case "NOT_LISTED":
       return isShared
         ? "Turn off the link to this ticket first. A ticket cannot be shared and resold at the same time."
@@ -42,6 +45,7 @@ export function ReturnTicket({ ticket }: { ticket: Ticket }) {
   const isShared = ticket.share !== null && Date.parse(ticket.share.expiresAt) > now;
   const error = change.error ?? (ticketReturn.data ? null : ticketReturn.error);
   const status = ticketReturn.data?.status;
+  const isEnding = ticketReturn.data?.isEnding === true;
   const offeredUntil = ticketReturn.data?.offeredUntil;
   const decisionTimeLeft = offeredUntil ? Date.parse(offeredUntil) - now : 0;
 
@@ -55,7 +59,9 @@ export function ReturnTicket({ ticket }: { ticket: Ticket }) {
           {status === "LISTED" ? "On offer for resale" : "Can't go? Resell this ticket"}
         </h2>
         {ticketReturn.data ? (
-          <p className="body-6 text-ink-secondary">{describe(ticketReturn.data, isShared)}</p>
+          <p className="body-6 text-ink-secondary">
+            {describe(ticketReturn.data, isShared, ticket.event.timeZone)}
+          </p>
         ) : (
           ticketReturn.isPending && (
             <div role="status" aria-label="Loading whether you can resell this ticket">
@@ -75,7 +81,7 @@ export function ReturnTicket({ ticket }: { ticket: Ticket }) {
       {status === "NOT_LISTED" && !isShared && (
         <ConfirmButton
           label="Offer it to the waitlist"
-          question="Offer your ticket? Once someone has bought it, you cannot get it back. While nobody is deciding about it, you can still change your mind."
+          question="Offer your ticket? Once someone has bought it, you cannot get it back. Until then you can change your mind, but a person who is deciding about it at that moment may still buy it."
           confirmLabel="Yes, offer it"
           cancelLabel="Not now"
           busyLabel="Offering your ticket"
@@ -86,17 +92,21 @@ export function ReturnTicket({ ticket }: { ticket: Ticket }) {
       {decisionTimeLeft > 0 && (
         <FormMessage tone="info">
           Someone from the waitlist is deciding about your ticket. If they do not buy it within{" "}
-          {formatCountdown(decisionTimeLeft)}, it goes to the next person. You cannot take it back
-          while someone is deciding.
+          {formatCountdown(decisionTimeLeft)},{" "}
+          {isEnding ? "you keep it." : "it goes to the next person."}
         </FormMessage>
       )}
       {status === "LISTED" && (
         <Button
           variant="secondary"
-          disabled={change.isPending || decisionTimeLeft > 0}
-          onClick={() => change.mutate("withdraw")}
+          disabled={change.isPending}
+          onClick={() => change.mutate(isEnding ? "list" : "withdraw")}
         >
-          {change.isPending ? "Taking it back" : "Keep my ticket"}
+          {change.isPending
+            ? "Saving"
+            : isEnding
+              ? "Offer it to others after all"
+              : "Keep my ticket"}
         </Button>
       )}
     </section>

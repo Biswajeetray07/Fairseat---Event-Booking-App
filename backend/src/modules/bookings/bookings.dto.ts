@@ -18,7 +18,14 @@ export interface BookingDTO {
   /** The payment page can be opened until then, a minute before the hold runs out. */
   payBefore: Date;
   createdAt: Date;
-  event: { id: string; title: string; venue: string; city: string; startsAt: Date };
+  event: {
+    id: string;
+    title: string;
+    venue: string;
+    city: string;
+    startsAt: Date;
+    timeZone: string;
+  };
   seats: {
     id: number;
     section: string;

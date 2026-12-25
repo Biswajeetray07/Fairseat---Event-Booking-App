@@ -32,6 +32,18 @@ function checkIn(eventId: string, code: string, checkInId: string = randomUUID()
     .send({ code, checkInId });
 }
 
+function undo(eventId: string, checkInId: string, by = organizer) {
+  return request(app)
+    .delete(`${pathOf(eventId)}/${checkInId}`)
+    .set("Authorization", by.authorization);
+}
+
+function letGroupIn(eventId: string, checkInId: string, by = organizer) {
+  return request(app)
+    .post(`${pathOf(eventId)}/${checkInId}/group`)
+    .set("Authorization", by.authorization);
+}
+
 async function getProgress(eventId: string) {
   const res = await request(app).get(pathOf(eventId)).set("Authorization", organizer.authorization);
   return res.body.data;
@@ -120,8 +132,10 @@ describe("checking in", { timeout: 60_000 }, () => {
     const accepted = answers.filter((res) => res.status === 201);
     const refused = answers.filter((res) => res.status === 409);
     expect([accepted.length, refused.length]).toEqual([1, 4]);
+    const { others, ...usedTicket } = accepted[0].body.data;
+    expect(others).toEqual([]);
     for (const res of refused) {
-      expect(res.body.error).toMatchObject({ code: "TICKET_USED", details: accepted[0].body.data });
+      expect(res.body.error).toMatchObject({ code: "TICKET_USED", details: usedTicket });
     }
     expect(await countCheckIns(tickets[0].id)).toBe(1);
   });
@@ -189,6 +203,123 @@ describe("checking in", { timeout: 60_000 }, () => {
     expect((await checkIn(eventId, qrCode, randomUUID(), otherOrganizer)).status).toBe(404);
     expect((await checkIn(eventId, qrCode, randomUUID(), buyer)).status).toBe(403);
     expect((await request(app).get(pathOf(eventId))).status).toBe(401);
+  });
+});
+
+describe("a group with all tickets on one phone", { timeout: 60_000 }, () => {
+  it("comes in with one scan, and repeating it changes nothing", async () => {
+    const { eventId, tickets } = await buyTickets({ count: 4 });
+    const checkInId = randomUUID();
+
+    const scan = await checkIn(eventId, tickets[1].qrCode, checkInId);
+    expect(scan.body.data.others).toMatchObject([{ number: 1 }, { number: 3 }, { number: 4 }]);
+
+    const answers = await Promise.all([1, 2].map(() => letGroupIn(eventId, checkInId)));
+    for (const res of answers) {
+      expect(res.status).toBe(200);
+      expect(res.body.data).toMatchObject([1, 2, 3, 4].map((number) => ({ number })));
+    }
+    expect((await getProgress(eventId)).checkedInCount).toBe(4);
+    for (const { id } of tickets) expect(await countCheckIns(id)).toBe(1);
+  });
+
+  it("leaves out the tickets that were given to a friend, or wait for one", async () => {
+    const { eventId, tickets } = await buyTickets({ count: 4 });
+    expect((await claim(await createLink(tickets[1].id))).status).toBe(200);
+    await createLink(tickets[2].id);
+    const checkInId = randomUUID();
+
+    const scan = await checkIn(eventId, tickets[0].qrCode, checkInId);
+    expect(scan.body.data.others).toMatchObject([{ number: 4 }]);
+    expect((await letGroupIn(eventId, checkInId)).body.data).toHaveLength(2);
+
+    expect((await getTicket(tickets[1].id, friend)).checkedInAt).toBeNull();
+    expect((await getTicket(tickets[2].id)).share).not.toBeNull();
+  });
+
+  it("counts every ticket once if other doors scan some of them at that moment", async () => {
+    const { eventId, tickets } = await buyTickets({ count: 4 });
+    const [first, second] = [randomUUID(), randomUUID()];
+    await checkIn(eventId, tickets[0].qrCode, first);
+    await checkIn(eventId, tickets[3].qrCode, second);
+
+    await Promise.all([
+      letGroupIn(eventId, first),
+      letGroupIn(eventId, second),
+      checkIn(eventId, tickets[1].qrCode),
+    ]);
+
+    expect((await getProgress(eventId)).checkedInCount).toBe(4);
+    for (const { id } of tickets) expect(await countCheckIns(id)).toBe(1);
+  });
+
+  it("is undone together, and cannot come in with a scan that was undone", async () => {
+    const { eventId, tickets } = await buyTickets({ count: 3 });
+    const checkInId = randomUUID();
+    await checkIn(eventId, tickets[0].qrCode, checkInId);
+    await letGroupIn(eventId, checkInId);
+
+    expect((await undo(eventId, checkInId)).body.data.checkedInCount).toBe(0);
+
+    const res = await letGroupIn(eventId, checkInId);
+    expect([res.status, res.body.error.code]).toEqual([409, "CHECK_IN_UNDONE"]);
+    const otherOrganizer = await createAccount(TEST_PREFIX, "ORGANIZER");
+    expect((await letGroupIn(eventId, checkInId, otherOrganizer)).status).toBe(404);
+  });
+});
+
+describe("undoing a check-in", { timeout: 60_000 }, () => {
+  it("lets the ticket be used again, and keeps both in the history", async () => {
+    const { eventId, tickets } = await buyTickets();
+    const [{ id, qrCode }] = tickets;
+    const checkInId = randomUUID();
+    await checkIn(eventId, qrCode, checkInId);
+
+    const res = await undo(eventId, checkInId);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ ticketCount: 1, checkedInCount: 0 });
+    expect((await getTicket(id)).checkedInAt).toBeNull();
+    expect((await checkIn(eventId, qrCode)).status).toBe(201);
+    const history = await prisma.ticketHistoryEntry.findMany({
+      where: { ticketId: id },
+      orderBy: { id: "asc" },
+    });
+    expect(history.map((entry) => entry.change)).toEqual([
+      "ISSUED",
+      "CHECKED_IN",
+      "CHECK_IN_UNDONE",
+      "CHECKED_IN",
+    ]);
+  });
+
+  it("never touches a later check-in, however often it is asked", async () => {
+    const { eventId, tickets } = await buyTickets();
+    const checkInId = randomUUID();
+    await checkIn(eventId, tickets[0].qrCode, checkInId);
+    await Promise.all([1, 2, 3].map(() => undo(eventId, checkInId)));
+    await checkIn(eventId, tickets[0].qrCode);
+
+    expect((await undo(eventId, checkInId)).body.data.checkedInCount).toBe(1);
+
+    const change = "CHECK_IN_UNDONE" as const;
+    expect(
+      await prisma.ticketHistoryEntry.count({ where: { ticketId: tickets[0].id, change } }),
+    ).toBe(1);
+  });
+
+  it("is only for the organizer of the event", async () => {
+    const { eventId, tickets } = await buyTickets();
+    const other = await buyTickets();
+    const checkInId = randomUUID();
+    await checkIn(eventId, tickets[0].qrCode, checkInId);
+
+    const otherOrganizer = await createAccount(TEST_PREFIX, "ORGANIZER");
+    expect((await undo(eventId, checkInId, otherOrganizer)).status).toBe(404);
+    expect((await undo(eventId, checkInId, buyer)).status).toBe(403);
+    // The same scan, but under the wrong event
+    expect((await undo(other.eventId, checkInId)).status).toBe(200);
+    expect((await getTicket(tickets[0].id)).checkedInAt).not.toBeNull();
   });
 });
 

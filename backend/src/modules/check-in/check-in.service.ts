@@ -4,24 +4,49 @@ import {
   NotFoundError,
   UnprocessableError,
 } from "../../errors/app.error.js";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { bookingsRepository } from "../bookings/bookings.repository.js";
 import { ticketSharingRepository } from "../ticket-sharing/ticket-sharing.repository.js";
 import { findManualCodeVersion, readManualCode } from "../tickets/tickets.manual-code.js";
 import { readQrCode } from "../tickets/tickets.qr.js";
-import { ticketsRepository } from "../tickets/tickets.repository.js";
+import { ticketsRepository, type LockedTicket } from "../tickets/tickets.repository.js";
 import {
   toCheckedInTicketDTO,
+  toSeatDTO,
   type CheckedInTicketDTO,
   type CheckInProgressDTO,
+  type CheckInResultDTO,
 } from "./check-in.dto.js";
 import { checkInRepository, type ScannedTicketRecord } from "./check-in.repository.js";
 import { checkInOpensAt } from "./check-in.schedule.js";
 import type { CheckInInput } from "./check-in.validator.js";
 
+function checkInGoneError(): ConflictError {
+  return new ConflictError("This check in was undone. Scan the ticket again.", {
+    code: "CHECK_IN_UNDONE",
+  });
+}
+
 interface ScannedCode {
   ticket: ScannedTicketRecord;
   /** The version of the ticket that this code was made for. */
   version: number;
+}
+
+/**
+ * Locks several tickets, always in the same order. Two doors that each wait for a ticket of the
+ * other would otherwise wait forever.
+ */
+async function lockAll(
+  tx: Prisma.TransactionClient,
+  tickets: ScannedTicketRecord[],
+): Promise<LockedTicket[]> {
+  const locked: LockedTicket[] = [];
+  for (const id of [...new Set(tickets.map((ticket) => ticket.id))].sort()) {
+    const ticket = await ticketsRepository.lock(tx, id);
+    if (ticket) locked.push(ticket);
+  }
+  return locked;
 }
 
 export class CheckInService {
@@ -41,11 +66,11 @@ export class CheckInService {
     organizerId: string,
     eventId: string,
     { code, checkInId }: CheckInInput,
-  ): Promise<CheckedInTicketDTO> {
+  ): Promise<CheckInResultDTO> {
     const { startsAt } = await this.findOwnEvent(eventId, organizerId);
     const { ticket, version } = await this.readCode(eventId, code);
 
-    const checkedInAt = await bookingsRepository.transaction(async (tx) => {
+    const { checkedInAt, ownerId } = await bookingsRepository.transaction(async (tx) => {
       const locked = await ticketsRepository.lock(tx, ticket.id);
       if (!locked) {
         throw new ConflictError("This ticket was returned, and someone else has bought the seat", {
@@ -60,7 +85,9 @@ export class CheckInService {
       }
       if (locked.checkedInAt) {
         // This scan already let them in, but the answer got lost
-        if (locked.checkInId === checkInId) return locked.checkedInAt;
+        if (locked.checkInId === checkInId) {
+          return { checkedInAt: locked.checkedInAt, ownerId: locked.ownerId };
+        }
         throw new ConflictError("Someone has already come in with this ticket", {
           code: "TICKET_USED",
           details: toCheckedInTicketDTO(ticket, locked.checkedInAt),
@@ -75,9 +102,63 @@ export class CheckInService {
       }
       await ticketSharingRepository.cancelOpen(tx, ticket.id, now);
       await ticketsRepository.markCheckedIn(tx, locked, checkInId, now);
-      return now;
+      return { checkedInAt: now, ownerId: locked.ownerId };
     });
-    return toCheckedInTicketDTO(ticket, checkedInAt);
+    const others = await checkInRepository.findUnused(eventId, ownerId);
+    return { ...toCheckedInTicketDTO(ticket, checkedInAt), others: others.map(toSeatDTO) };
+  }
+
+  /**
+   * After a scan, also lets in everyone else whose ticket is on the same phone. All of them get the
+   * ID of that scan, so asking again changes nothing, and undoing it undoes the whole group.
+   * Returns every ticket that this scan has let in.
+   */
+  async checkInGroup(
+    organizerId: string,
+    eventId: string,
+    checkInId: string,
+  ): Promise<CheckedInTicketDTO[]> {
+    await this.findOwnEvent(eventId, organizerId);
+    const scanned = await checkInRepository.findCheckedIn(eventId, checkInId);
+    if (scanned.length === 0) throw checkInGoneError();
+    const { ownerId } = scanned[0];
+    const unused = await checkInRepository.findUnused(eventId, ownerId);
+
+    await bookingsRepository.transaction(async (tx) => {
+      const tickets = await lockAll(tx, [...scanned, ...unused]);
+      // Someone may have undone the scan in the meantime
+      if (!tickets.some((ticket) => ticket.checkInId === checkInId)) throw checkInGoneError();
+
+      const now = await bookingsRepository.readClock(tx);
+      for (const ticket of tickets) {
+        // Another door was faster, or a friend has claimed it
+        if (ticket.checkedInAt || ticket.ownerId !== ownerId) continue;
+        if (await ticketSharingRepository.hasWorkingLink(tx, ticket.id, now)) continue;
+        await ticketsRepository.markCheckedIn(tx, ticket, checkInId, now);
+      }
+    });
+
+    const group = await checkInRepository.findCheckedIn(eventId, checkInId);
+    return group.flatMap((ticket) =>
+      ticket.checkedInAt ? toCheckedInTicketDTO(ticket, ticket.checkedInAt) : [],
+    );
+  }
+
+  /**
+   * For a check-in that was a mistake. The tickets can then be used again. Undoing it twice changes
+   * nothing, and neither does a request that arrives after someone else came in with the ticket.
+   */
+  async undo(organizerId: string, eventId: string, checkInId: string): Promise<CheckInProgressDTO> {
+    await this.findOwnEvent(eventId, organizerId);
+    const scanned = await checkInRepository.findCheckedIn(eventId, checkInId);
+    await bookingsRepository.transaction(async (tx) => {
+      const tickets = await lockAll(tx, scanned);
+      const now = await bookingsRepository.readClock(tx);
+      for (const ticket of tickets) {
+        if (ticket.checkInId === checkInId) await ticketsRepository.undoCheckIn(tx, ticket, now);
+      }
+    });
+    return this.getProgress(organizerId, eventId);
   }
 
   /** Finds the ticket that a code belongs to. Throws if we never made this code. */

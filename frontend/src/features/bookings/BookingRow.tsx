@@ -23,7 +23,7 @@ export function BookingRow({ booking, now }: { booking: Booking; now: number }) 
         <ul className="body-6 flex flex-col gap-x-6 gap-y-1 text-ink-secondary md:flex-row md:flex-wrap">
           <li className="flex items-center gap-2">
             <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
-            {formatDateTime(booking.event.startsAt)}
+            {formatDateTime(booking.event.startsAt, booking.event.timeZone)}
           </li>
           <li className="flex items-center gap-2 tabular-nums">
             <TicketIcon size={16} className="shrink-0" aria-hidden="true" />

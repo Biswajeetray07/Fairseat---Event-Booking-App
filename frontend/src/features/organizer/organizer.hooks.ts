@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   createEvent,
+  deleteDraft,
   fetchEventStats,
   fetchOwnEvent,
   fetchOwnEvents,
   publishEvent,
   removePoster,
+  setSalesPaused,
   setWaitingRoom,
   updateEvent,
   uploadPoster,
@@ -71,6 +73,23 @@ export function usePublishEvent(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => publishEvent(id),
+    onSuccess: (event) => rememberPublicChange(queryClient, event),
+  });
+}
+
+/** The page of the draft should move on afterwards, because there is nothing left to show. */
+export function useDeleteDraft(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => deleteDraft(id),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: LIST }),
+  });
+}
+
+export function useSetSalesPaused(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (paused: boolean) => setSalesPaused(id, paused),
     onSuccess: (event) => rememberPublicChange(queryClient, event),
   });
 }

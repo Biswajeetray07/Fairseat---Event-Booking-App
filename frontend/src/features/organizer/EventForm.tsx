@@ -1,10 +1,11 @@
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Button } from "../../components/ui/Button";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { SelectField } from "../../components/ui/SelectField";
 import { TextAreaField } from "../../components/ui/TextAreaField";
 import { TextField } from "../../components/ui/TextField";
 import { errorMessage } from "../../lib/api-errors";
+import { timeZoneNames } from "../../lib/time-zone";
 import { EVENT_CATEGORIES } from "../events/event-categories";
 import type { EventCategory } from "../events/events.types";
 import {
@@ -33,6 +34,8 @@ interface EventFormProps {
   isSaving: boolean;
   /** Why the last attempt to save failed, if it did. */
   error: unknown;
+  /** Called with everything that is in the form after each change. It has to stay the same function. */
+  onChange?: (draft: EventDraft) => void;
   onSubmit: (input: EventInput) => void;
 }
 
@@ -59,11 +62,18 @@ export function EventForm({
   savingLabel,
   isSaving,
   error,
+  onChange,
   onSubmit,
 }: EventFormProps) {
   const [draft, setDraft] = useState(initial);
   const [replacesLayout, setReplacesLayout] = useState(currentLayout === undefined);
   const [foundErrors, setFoundErrors] = useState<DraftErrors>({});
+
+  const timeZones = useMemo(() => timeZoneNames(initial.timeZone), [initial.timeZone]);
+
+  useEffect(() => {
+    if (draft !== initial) onChange?.(draft);
+  }, [draft, initial, onChange]);
 
   const serverErrors = draftErrorsFromServer(error);
   const errors = { ...serverErrors, ...foundErrors };
@@ -161,6 +171,19 @@ export function EventForm({
             onChange={(event) => change({ salesOpenAt: event.target.value })}
           />
         </div>
+        <SelectField
+          label="Time zone of the venue"
+          hint="Both times above are the local time there."
+          value={draft.timeZone}
+          error={errors.timeZone}
+          onChange={(event) => change({ timeZone: event.target.value })}
+        >
+          {timeZones.map((name) => (
+            <option key={name} value={name}>
+              {name.replaceAll("_", " ")}
+            </option>
+          ))}
+        </SelectField>
         <TextField
           label="Tickets per person"
           inputMode="numeric"

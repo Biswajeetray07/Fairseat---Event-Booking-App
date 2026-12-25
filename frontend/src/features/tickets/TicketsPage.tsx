@@ -11,21 +11,13 @@ import { ButtonLink } from "../../components/ui/ButtonLink";
 import { Container } from "../../components/ui/Container";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { StateMessage } from "../../components/ui/StateMessage";
+import { useNow } from "../../hooks/useNow";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { formatDateTime } from "../../lib/format";
+import { DownloadEventTickets } from "./DownloadEventTickets";
+import { splitTickets } from "./ticket-groups";
 import { useTickets } from "./tickets.hooks";
 import type { Ticket } from "./tickets.types";
-
-/** Puts the tickets of one event together. They arrive sorted by event already. */
-function groupByEvent(tickets: Ticket[]): Ticket[][] {
-  const groups: Ticket[][] = [];
-  for (const ticket of tickets) {
-    const group = groups.at(-1);
-    if (group?.[0].event.id === ticket.event.id) group.push(ticket);
-    else groups.push([ticket]);
-  }
-  return groups;
-}
 
 function TicketRow({ ticket }: { ticket: Ticket }) {
   return (
@@ -54,8 +46,58 @@ function TicketRow({ ticket }: { ticket: Ticket }) {
   );
 }
 
+interface EventGroupsProps {
+  /** The tickets of each event. */
+  groups: Ticket[][];
+  isPast?: boolean;
+}
+
+function EventGroups({ groups, isPast = false }: EventGroupsProps) {
+  const TitleTag = isPast ? "h3" : "h2";
+
+  return (
+    <div className="flex flex-col gap-4">
+      {groups.map((group) => {
+        const { event } = group[0];
+        const canDownloadAll =
+          !isPast && group.length > 1 && group.some((ticket) => !ticket.checkedInAt);
+        return (
+          <section
+            key={event.id}
+            aria-label={event.title}
+            className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6"
+          >
+            <div className="flex flex-col gap-2">
+              <TitleTag className="title-1">{event.title}</TitleTag>
+              <ul className="body-6 flex flex-col gap-x-6 gap-y-1 text-ink-secondary md:flex-row md:flex-wrap">
+                <li className="flex items-center gap-2">
+                  <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
+                  {formatDateTime(event.startsAt, event.timeZone)}
+                </li>
+                <li className="flex items-center gap-2">
+                  <MapPinIcon size={16} className="shrink-0" aria-hidden="true" />
+                  {event.venue}, {event.city}
+                </li>
+              </ul>
+            </div>
+            <ul className="grid gap-2 md:grid-cols-2">
+              {group.map((ticket) => (
+                <li key={ticket.id}>
+                  <TicketRow ticket={ticket} />
+                </li>
+              ))}
+            </ul>
+            {canDownloadAll && <DownloadEventTickets eventId={event.id} count={group.length} />}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
 function TicketList() {
   const tickets = useTickets();
+  const now = useNow();
 
   if (tickets.isPending) {
     return (
@@ -93,39 +135,22 @@ function TicketList() {
     );
   }
 
+  const { upcoming, past } = splitTickets(tickets.data, now);
   return (
-    <div className="flex flex-col gap-4">
-      {groupByEvent(tickets.data).map((group) => {
-        const { event } = group[0];
-        return (
-          <section
-            key={event.id}
-            aria-label={event.title}
-            className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6"
-          >
-            <div className="flex flex-col gap-2">
-              <h2 className="title-1">{event.title}</h2>
-              <ul className="body-6 flex flex-col gap-x-6 gap-y-1 text-ink-secondary md:flex-row md:flex-wrap">
-                <li className="flex items-center gap-2">
-                  <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
-                  {formatDateTime(event.startsAt)}
-                </li>
-                <li className="flex items-center gap-2">
-                  <MapPinIcon size={16} className="shrink-0" aria-hidden="true" />
-                  {event.venue}, {event.city}
-                </li>
-              </ul>
-            </div>
-            <ul className="grid gap-2 md:grid-cols-2">
-              {group.map((ticket) => (
-                <li key={ticket.id}>
-                  <TicketRow ticket={ticket} />
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
+    <div className="flex flex-col gap-10">
+      {upcoming.length > 0 ? (
+        <EventGroups groups={upcoming} />
+      ) : (
+        <p className="body-3 text-ink-secondary">You have no tickets for an upcoming event.</p>
+      )}
+      {past.length > 0 && (
+        <section aria-labelledby="past-events-title" className="flex flex-col gap-4">
+          <h2 id="past-events-title" className="heading-6">
+            Past events
+          </h2>
+          <EventGroups groups={past} isPast />
+        </section>
+      )}
     </div>
   );
 }

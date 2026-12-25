@@ -45,7 +45,15 @@ export interface Booking {
   expiresAt: string;
   /** The payment page can be opened until then. */
   payBefore: string;
-  event: { id: string; title: string; venue: string; city: string; startsAt: string };
+  event: {
+    id: string;
+    title: string;
+    venue: string;
+    city: string;
+    startsAt: string;
+    /** Of the venue, for example "Asia/Kolkata". */
+    timeZone: string;
+  };
   seats: BookedSeat[];
   /** True for a ticket that someone else returned. */
   fromWaitlist: boolean;

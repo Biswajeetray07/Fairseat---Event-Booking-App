@@ -309,19 +309,41 @@ describe("the end of an offer", { timeout: 60_000 }, () => {
 });
 
 describe("taking a ticket back", { timeout: 60_000 }, () => {
-  it("has to wait while someone is deciding", async () => {
+  it("lets the person who is deciding finish, and asks nobody after them", async () => {
     const { id, seller, ticketIds } = await createSoldOutEvent();
-    const [person] = await addToWaitlist(id, 1);
+    const [person, next] = await addToWaitlist(id, 2);
     await list(ticketIds[0], seller);
     await handOut();
 
-    const refused = await withdraw(ticketIds[0], seller);
-    expect(refused.status).toBe(409);
-    expect(refused.body.error.code).toBe("TICKET_OFFERED");
+    const waiting = await withdraw(ticketIds[0], seller);
+    expect(waiting.status).toBe(200);
+    expect(waiting.body.data).toMatchObject({ status: "LISTED", isEnding: true });
+    const { offer } = await placeOf(id, person);
+    expect(offer).not.toBeNull();
 
-    await runOut((await placeOf(id, person)).offer.id);
-    const res = await withdraw(ticketIds[0], seller);
-    expect(res.body.data).toMatchObject({ status: "NOT_LISTED", offeredUntil: null });
+    await runOut(offer.id);
+    // Even before the job has noticed it
+    const ticketReturn = await send("get", `/api/tickets/${ticketIds[0]}/return`, seller);
+    expect(ticketReturn).toMatchObject({ status: "NOT_LISTED", isEnding: false });
+    await handOut();
+    expect((await placeOf(id, next)).offer).toBeNull();
+    expect(
+      await prisma.ticketReturn.findFirst({ where: { ticketId: ticketIds[0] } }),
+    ).toMatchObject({ status: "CANCELLED" });
+  });
+
+  it("can be called off, and then the next person is asked after all", async () => {
+    const { id, seller, ticketIds } = await createSoldOutEvent();
+    const [person, next] = await addToWaitlist(id, 2);
+    await list(ticketIds[0], seller);
+    await handOut();
+    await withdraw(ticketIds[0], seller);
+
+    expect(await list(ticketIds[0], seller)).toMatchObject({ status: "LISTED", isEnding: false });
+
+    await decline((await placeOf(id, person)).offer.id, person);
+    await handOut();
+    expect((await placeOf(id, next)).offer).not.toBeNull();
   });
 
   it("and offering it at the same moment never both work", async () => {
@@ -335,11 +357,10 @@ describe("taking a ticket back", { timeout: 60_000 }, () => {
     ]);
     await handOut();
 
-    const offers = await openOffers(id);
-    const kept = answers.filter((res) => res.status === 200);
-    expect(answers.filter((res) => res.body.error?.code === "TICKET_OFFERED")).toHaveLength(
-      4 - kept.length,
-    );
-    expect(offers).toHaveLength(4 - kept.length);
+    expect(answers.map((res) => res.status)).toEqual([200, 200, 200, 200]);
+    const kept = answers.filter((res) => res.body.data.status === "NOT_LISTED");
+    // The seller was told about every offer that is still open
+    expect(answers.filter((res) => res.body.data.isEnding)).toHaveLength(4 - kept.length);
+    expect(await openOffers(id)).toHaveLength(4 - kept.length);
   });
 });

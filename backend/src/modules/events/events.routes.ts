@@ -7,6 +7,7 @@ import { posterUploadLimit, saveEventLimit, searchLimit } from "./events.rate-li
 import {
   createEventSchema,
   listEventsQuerySchema,
+  pauseSalesSchema,
   posterUploadSchema,
   setPosterSchema,
   setWaitingRoomSchema,
@@ -44,12 +45,19 @@ organizerEventsRouter.patch(
   validate(updateEventSchema),
   eventsController.update,
 );
+organizerEventsRouter.delete("/:id", eventsController.deleteDraft);
 organizerEventsRouter.post("/:id/publish", eventsController.publish);
 organizerEventsRouter.put(
   "/:id/waiting-room",
   saveEventLimit,
   validate(setWaitingRoomSchema),
   eventsController.setWaitingRoom,
+);
+organizerEventsRouter.put(
+  "/:id/sales",
+  saveEventLimit,
+  validate(pauseSalesSchema),
+  eventsController.setSalesPaused,
 );
 organizerEventsRouter.post(
   "/:id/poster/upload",

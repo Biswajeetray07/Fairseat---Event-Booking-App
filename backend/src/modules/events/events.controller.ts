@@ -10,6 +10,7 @@ import type {
 import { eventsService } from "./events.service.js";
 import type {
   ListEventsQuery,
+  PauseSalesInput,
   PosterUploadInput,
   SetPosterInput,
   SetWaitingRoomInput,
@@ -59,10 +60,23 @@ export class EventsController {
     sendSuccess<EventDetailDTO>(res, event);
   };
 
+  /** DELETE /api/organizer/events/:id */
+  deleteDraft = async (req: EventRequest, res: Response): Promise<void> => {
+    await eventsService.deleteDraft(req.params.id, currentUser(req).id);
+    sendSuccess<null>(res, null);
+  };
+
   /** PUT /api/organizer/events/:id/waiting-room */
   setWaitingRoom = async (req: EventRequest, res: Response): Promise<void> => {
     const { enabled } = req.body as SetWaitingRoomInput;
     const event = await eventsService.setWaitingRoom(req.params.id, currentUser(req).id, enabled);
+    sendSuccess<EventDetailDTO>(res, event);
+  };
+
+  /** PUT /api/organizer/events/:id/sales */
+  setSalesPaused = async (req: EventRequest, res: Response): Promise<void> => {
+    const { paused } = req.body as PauseSalesInput;
+    const event = await eventsService.setSalesPaused(req.params.id, currentUser(req).id, paused);
     sendSuccess<EventDetailDTO>(res, event);
   };
 

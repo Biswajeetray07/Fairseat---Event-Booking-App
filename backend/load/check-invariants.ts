@@ -93,12 +93,13 @@ const invariants: Invariant[] = [
     `,
   },
   {
-    rule: "A ticket lets one person in, and nothing happens to it afterwards",
+    rule: "A used ticket has one check-in that was not undone, and nothing happens to it afterwards",
     findViolations: () => prisma.$queryRaw<unknown[]>`
       SELECT t.id AS "ticketId", t.status, t."checkedInAt", h."checkIns", h."lastChange"
       FROM tickets t
       LEFT JOIN LATERAL (
-        SELECT COUNT(*) FILTER (WHERE change = 'CHECKED_IN')::int AS "checkIns",
+        SELECT (COUNT(*) FILTER (WHERE change = 'CHECKED_IN')
+                - COUNT(*) FILTER (WHERE change = 'CHECK_IN_UNDONE'))::int AS "checkIns",
                (array_agg(change::text ORDER BY id DESC))[1] AS "lastChange"
         FROM ticket_history WHERE "ticketId" = t.id
       ) h ON true

@@ -20,7 +20,8 @@ The built app expects the API at its own address. The [backend README](../backen
 | Command | What it does |
 |---|---|
 | `npm run dev` | Starts the app and reloads on changes |
-| `npm run check` | Runs lint and type checks |
+| `npm run test` | Runs the tests. They need neither a browser nor the API. |
+| `npm run check` | Runs lint, type checks and tests |
 | `npm run format` | Formats the code |
 | `npm run build` | Builds the app for production into `dist/` |
 
@@ -37,6 +38,10 @@ src/
   lib/           Small helpers with no feature logic: API calls, formatting
   index.css      The design system: colours, text styles and motion
 ```
+
+Rules and texts that can be wrong live in plain `.ts` files without React, such as `event-form.ts` or `turn.ts`. Their tests sit next to them. The pages themselves have no automatic tests.
+
+**Times.** The times of an event are always shown as the clocks at the venue show them. Pass `event.timeZone` to `formatDateTime`. Leave it out only for moments that are about the visitor, such as when a device was last used.
 
 A feature keeps its API calls (`*.api.ts`), its types (`*.types.ts`), its data hooks and its pages together.
 

@@ -66,7 +66,8 @@ async function prepareOffer(offerId: string): Promise<PreparedEmail | null> {
     content: ticketOfferEmail({
       name: user.name || FALLBACK_NAME,
       eventTitle: event.title,
-      eventUrl: pageUrl(`/events/${event.id}`),
+      // The page then asks them to sign in, because it only shows the offer to them
+      eventUrl: pageUrl(`/events/${event.id}?offer=waiting`),
       seat: describeSeat(seat),
       price,
       currency: seat.tier.currency,

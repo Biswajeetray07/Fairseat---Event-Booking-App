@@ -31,6 +31,16 @@ export function publishEvent(id: string): Promise<OwnEventDetail> {
   return api(`${path(id)}/publish`, { method: "POST", auth: true });
 }
 
+/** Only works for a draft. */
+export function deleteDraft(id: string): Promise<null> {
+  return api(path(id), { method: "DELETE", auth: true });
+}
+
+/** Stops new sales of a published event, or lets them go on. */
+export function setSalesPaused(id: string, paused: boolean): Promise<OwnEventDetail> {
+  return api(`${path(id)}/sales`, { method: "PUT", body: { paused }, auth: true });
+}
+
 /** Works until ticket sales open. */
 export function setWaitingRoom(id: string, enabled: boolean): Promise<OwnEventDetail> {
   return api(`${path(id)}/waiting-room`, { method: "PUT", body: { enabled }, auth: true });

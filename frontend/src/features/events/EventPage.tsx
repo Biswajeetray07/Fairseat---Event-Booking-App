@@ -1,4 +1,5 @@
 import { CalendarXIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { Button } from "../../components/ui/Button";
@@ -26,6 +27,7 @@ import { statusAt } from "../waiting-room/turn";
 import { useWaitingRoom } from "../waiting-room/waiting-room.hooks";
 import { WaitingRoomNotice } from "../waiting-room/WaitingRoomNotice";
 import { TicketOffer } from "../waitlist/TicketOffer";
+import { OfferLinkNotice } from "../waitlist/OfferLinkNotice";
 import { useWaitlistPlace } from "../waitlist/waitlist.hooks";
 import { WaitlistPanel } from "../waitlist/WaitlistPanel";
 import { EventDetails, type SaleState } from "./EventDetails";
@@ -34,13 +36,15 @@ import { useEvent } from "./useEvent";
 
 function saleStateAt(event: EventDetail, serverNow: number): SaleState {
   if (serverNow < Date.parse(event.salesOpenAt)) return "not-open";
-  return serverNow >= Date.parse(event.startsAt) ? "closed" : "open";
+  if (serverNow >= Date.parse(event.startsAt)) return "closed";
+  return event.salesPaused ? "paused" : "open";
 }
 
 /** The details of one event, its live seat map, and the seats the visitor has picked. */
 function EventContent({ event }: { event: EventDetail }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const queryClient = useQueryClient();
   const { user, isLoading: isSessionLoading } = useSession();
   const picker = useSeatPicker(event.id, event.ticketLimit);
   const hold = useHoldSeats(event.id);
@@ -139,15 +143,24 @@ function EventContent({ event }: { event: EventDetail }) {
   const canPick = sale === "open" && !activeHold && !hasToWait;
   const seatsLeft = seatsById ? seatsLeftAt(seatsById.values(), serverNow) : "FREE";
   // People in the waiting room keep their place in line while held seats can still come back
+  const hasOpened = sale === "open" || sale === "paused";
   const showWaitlist =
-    sale === "open" &&
+    hasOpened &&
     !activeHold &&
     !isHolding &&
     (hasToWait ? seatsLeft === "SOLD_OUT" : seatsLeft !== "FREE");
   // Also while there are free seats, because an offer has to be seen before it runs out
-  const place = useWaitlistPlace(event.id, user !== null && sale === "open").data;
+  const place = useWaitlistPlace(event.id, user !== null && hasOpened).data;
   const offer =
     user && place?.offer && Date.parse(place.offer.expiresAt) > serverNow ? place.offer : null;
+  // The link in the email about a returned ticket ends with this
+  const cameForOffer = new URLSearchParams(location.search).get("offer") === "waiting";
+  const hasBoughtOffer = ownBookings.some((booking) => booking.fromWaitlist);
+  const showOfferNotice =
+    cameForOffer &&
+    hasOpened &&
+    !isSessionLoading &&
+    (user === null || (place !== undefined && !offer && !hasBoughtOffer));
 
   function holdSeats(): void {
     if (!user) {
@@ -164,6 +177,9 @@ function EventContent({ event }: { event: EventDetail }) {
       },
       onError: (error) => {
         picker.lose(describeHoldProblem(error).takenSeatIds);
+        if (error instanceof ApiError && error.code === "SALES_PAUSED") {
+          void queryClient.invalidateQueries({ queryKey: ["events", event.id] });
+        }
         document.getElementById(HOLD_PANEL_ID)?.scrollIntoView({ block: "nearest" });
       },
     });
@@ -230,12 +246,14 @@ function EventContent({ event }: { event: EventDetail }) {
 
         <div className="flex flex-col gap-6 lg:col-span-4">
           {offer && <TicketOffer eventId={event.id} offer={offer} serverNow={serverNow} />}
+          {showOfferNotice && <OfferLinkNotice isSignedIn={user !== null} />}
           {offer && (showWaitlist || activeHold?.fromWaitlist) ? null : showWaitlist ? (
             <WaitlistPanel eventId={event.id} serverNow={serverNow} />
           ) : event.waitingRoom && hasToWait && !activeHold && !isHolding ? (
             <WaitingRoomNotice
               eventId={event.id}
               opensAt={event.waitingRoom.opensAt}
+              timeZone={event.timeZone}
               room={room}
               serverNow={serverNow}
             />

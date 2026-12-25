@@ -147,11 +147,15 @@ model Event {
   city        String
   startsAt    DateTime      @db.Timestamptz(3)
   salesOpenAt DateTime      @db.Timestamptz(3)
+  /// Where the event takes place, such as "Asia/Kolkata". Everyone sees its dates in this zone.
+  timeZone    String        @default("Asia/Kolkata")
   status      EventStatus   @default(DRAFT)
   /// The most tickets one person can have for this event
   ticketLimit Int           @default(5)
   /// Buyers wait in line and are let in a few at a time. Cannot change once sales are open.
   waitingRoom Boolean       @default(false)
+  /// The organizer has stopped new sales for now. Bookings and tickets are not affected.
+  salesPaused Boolean       @default(false)
   /// Belongs to the rush demo. Never listed, and only simulated buyers can join.
   isDemo      Boolean       @default(false)
   /// The key of the poster in file storage. The image itself is not in the database.
@@ -493,6 +497,7 @@ model Ticket {
   refund      Refund?
 
   @@index([ownerId])
+  @@index([checkInId])
   @@map("tickets")
 }
 
@@ -505,6 +510,8 @@ enum TicketChange {
   RETURNED
   /// Someone came in with it
   CHECKED_IN
+  /// The check-in was a mistake, so the ticket can be used again
+  CHECK_IN_UNDONE
 }
 
 /// Everything that ever happened to a ticket, oldest first. A trigger in the ticket_sharing
@@ -589,12 +596,15 @@ enum TicketReturnStatus {
 /// A ticket that its buyer wants to give back. It stays theirs until someone else has paid for it.
 /// A unique index in the returns_and_waitlist migration allows one LISTED row per ticket.
 model TicketReturn {
-  id        String             @id @default(uuid())
-  ticketId  String
-  sellerId  String
-  status    TicketReturnStatus @default(LISTED)
-  createdAt DateTime           @default(now()) @db.Timestamptz(3)
-  closedAt  DateTime?          @db.Timestamptz(3)
+  id          String             @id @default(uuid())
+  ticketId    String
+  sellerId    String
+  status      TicketReturnStatus @default(LISTED)
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  closedAt    DateTime?          @db.Timestamptz(3)
+  /// The seller wants the ticket back, but someone was deciding about it. They are the last one who
+  /// can buy it.
+  withdrawnAt DateTime?          @db.Timestamptz(3)
 
   ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
   seller User   @relation(fields: [sellerId], references: [id])

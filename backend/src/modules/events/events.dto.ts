@@ -11,6 +11,8 @@ export interface EventSummaryDTO {
   city: string;
   startsAt: Date;
   salesOpenAt: Date;
+  /** Where the event takes place, such as "Asia/Kolkata". Show its dates in this zone. */
+  timeZone: string;
   status: string;
   startingPrice: number;
   currency: string;
@@ -23,6 +25,10 @@ export interface EventDetailDTO extends EventSummaryDTO {
   ticketLimit: number;
   /** Null if buyers do not have to wait in line. */
   waitingRoom: { opensAt: Date } | null;
+  /** The organizer has stopped new sales for now. */
+  salesPaused: boolean;
+  /** Null if the organizer has not set a name. */
+  organizerName: string | null;
   seatCount: number;
   priceTiers: { id: string; name: string; price: number; currency: string }[];
 }
@@ -53,6 +59,7 @@ export function toEventSummaryDTO(event: EventSummaryRecord): EventSummaryDTO {
     city: event.city,
     startsAt: event.startsAt,
     salesOpenAt: event.salesOpenAt,
+    timeZone: event.timeZone,
     status: event.status,
     startingPrice: cheapest.price,
     currency: cheapest.currency,
@@ -66,6 +73,8 @@ export function toEventDetailDTO(event: EventDetailRecord): EventDetailDTO {
     description: event.description,
     ticketLimit: event.ticketLimit,
     waitingRoom: event.waitingRoom ? { opensAt: waitingRoomOpensAt(event.salesOpenAt) } : null,
+    salesPaused: event.salesPaused,
+    organizerName: event.organizer.name,
     seatCount: event._count.seats,
     priceTiers: event.priceTiers,
   };

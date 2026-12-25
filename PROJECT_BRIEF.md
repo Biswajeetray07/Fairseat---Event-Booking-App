@@ -4,7 +4,7 @@ This is the starting point for anyone, human or AI, joining the project. It says
 
 - **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done except for the CDN: search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader). Stage 5 is done: every payment ended in tickets or a full refund when [the API was killed at every step of a payment](backend/README.md#crashes-at-every-step-of-a-payment).
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** all five stages are built, except for the CDN for posters, which waits for hosting. Next are letting a group in with one scan, one PDF for a whole booking, a README for the whole project and tests for the web app. Then the app goes online.
+- **Next step:** all five stages are built, except for the CDN for posters, which waits for hosting. Next, the app goes online.
 
 Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
 
@@ -45,10 +45,11 @@ FairSeat is a web app for buying numbered seats at high-demand live events: conc
 
 **Organizers (keep this side basic)**
 
-- Create an event with a poster, sections, rows, seats and prices
+- Create an event with a poster, sections, rows, seats, prices and the time zone of the venue
+- Delete a draft, and pause ticket sales
 - Turn the waiting room on or off
 - See seats sold and revenue
-- Check in tickets at the door by scanning the QR code. An old or already used code is refused.
+- Check in tickets at the door by scanning the QR code. An old or already used code is refused. One scan can let in a group whose tickets are in one account, and a scan can be undone.
 
 **Public demo**
 
@@ -213,8 +214,9 @@ This stops people gaining from speed or repeated requests. It does not stop some
 
 1. The owner lists the ticket before a cutoff. They still own it until it sells.
 2. The first person on the waitlist gets a 10-minute offer. If they do not pay, it moves to the next person and they lose their place. If they say no, or our email never reached them in time, they keep it.
-3. Once the new buyer has paid, one transaction cancels the old ticket and issues a new one. Only then is the seller refunded.
-4. If nobody buys it before the cutoff, the seller keeps a valid ticket.
+3. The seller can change their mind at any time. If someone is deciding at that moment, they are the last one who is asked.
+4. Once the new buyer has paid, one transaction cancels the old ticket and issues a new one. Only then is the seller refunded.
+5. If nobody buys it before the cutoff, the seller keeps a valid ticket.
 
 ### Sharing a ticket
 
@@ -227,7 +229,8 @@ This stops people gaining from speed or repeated requests. It does not stop some
 1. The organizer scans the QR code, which holds the ticket ID, the QR version and a signature.
 2. The server checks the signature, that the version is current and that the ticket belongs to this event.
 3. It locks the ticket and marks it as used, so scanning the same code twice admits one person. Each scan has its own ID, so repeating a request after a lost answer is safe.
-4. Check-in opens 24 hours before the event, when returns close.
+4. If the owner has more unused tickets for the event, the organizer can let in the whole group. All of them get the ID of that scan, so repeating it is safe, and undoing it undoes the whole group.
+5. Check-in opens 24 hours before the event, when returns close.
 
 ### Files
 
@@ -242,7 +245,7 @@ Money is stored as whole numbers in the smallest unit (paise or cents), and time
 | Table | Main fields |
 |---|---|
 | `users` | email, password hash, role (`BUYER`, `ORGANIZER`) |
-| `events` | organizer, title, category, venue, city, starts at, sales open at, status, poster path, ticket limit, waiting room on/off |
+| `events` | organizer, title, category, venue, city, starts at, sales open at, status, poster path, ticket limit, time zone, waiting room on/off, sales paused |
 | `price_tiers` | event, name, price, currency |
 | `seats` | event, section, row, number, tier, status (`AVAILABLE`, `HELD`, `SOLD`), current booking, hold expiry, version |
 | `waiting_room_entries` | event, user, joined at, status (`WAITING`, `INVITED`, `INSIDE`, `LEFT`), place in line, expires at |
@@ -258,7 +261,7 @@ Money is stored as whole numbers in the smallest unit (paise or cents), and time
 | `ticket_history` | ticket, what happened, who did it, QR version, when (append-only) |
 | `ticket_transfers` | ticket, hash of the claim token, expiry, cancelled at, claimed at, claimed by |
 | `waitlist_entries` | event, user, joined at, status |
-| `ticket_returns` | ticket, seller, status, created at, closed at |
+| `ticket_returns` | ticket, seller, status, created at, withdrawn at, closed at |
 | `return_offers` | ticket return, waitlist entry, booking (once they want to buy it), status, offer expiry, closed at |
 | `outbox_emails` | kind, what it is about, status (`WAITING`, `SENT`, `SKIPPED`, `FAILED`), attempts, next attempt at |
 

@@ -11,6 +11,8 @@ export interface EventSummary {
   startsAt: string;
   /** Seats cannot be held before this moment. */
   salesOpenAt: string;
+  /** Of the venue, for example "Asia/Kolkata". */
+  timeZone: string;
   /** The cheapest seat, in the smallest unit of the currency (paise for INR). */
   startingPrice: number;
   currency: string;
@@ -28,6 +30,10 @@ export interface PriceTier {
 
 export interface EventDetail extends EventSummary {
   description: string;
+  /** Null if they have not told us their name. */
+  organizerName: string | null;
+  /** The organizer has stopped new sales for a while. */
+  salesPaused: boolean;
   /** The most tickets one person can have for this event. */
   ticketLimit: number;
   /** Null if buyers do not have to wait in line. */

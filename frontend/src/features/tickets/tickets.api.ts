@@ -10,14 +10,13 @@ export function fetchTicket(id: string, signal: AbortSignal): Promise<Ticket> {
   return api(`/api/tickets/${encodeURIComponent(id)}`, { auth: true, signal });
 }
 
-/** The ticket as a PDF, with the date in the visitor's own time zone. */
 export function fetchTicketPdf(id: string): Promise<Blob> {
-  const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-  return api(`/api/tickets/${encodeURIComponent(id)}/pdf`, {
-    query: { timeZone },
-    auth: true,
-    isFile: true,
-  });
+  return api(`/api/tickets/${encodeURIComponent(id)}/pdf`, { auth: true, isFile: true });
+}
+
+/** All of the user's tickets for one event, with a page for each. */
+export function fetchEventTicketsPdf(eventId: string): Promise<Blob> {
+  return api("/api/tickets/pdf", { query: { eventId }, auth: true, isFile: true });
 }
 
 /** Creates a link that gives the ticket away. The one before stops working. */

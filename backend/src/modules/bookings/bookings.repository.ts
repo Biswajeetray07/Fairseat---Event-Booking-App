@@ -7,7 +7,9 @@ const BOOKING_DETAIL = {
   total: true,
   expiresAt: true,
   createdAt: true,
-  event: { select: { id: true, title: true, venue: true, city: true, startsAt: true } },
+  event: {
+    select: { id: true, title: true, venue: true, city: true, startsAt: true, timeZone: true },
+  },
   seats: {
     select: {
       price: true,

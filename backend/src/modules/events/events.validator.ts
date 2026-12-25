@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isTimeZone } from "../../lib/time-zone.js";
 import { cursorSchema } from "./events.cursor.js";
 import { MAX_POSTER_BYTES, POSTER_TYPES } from "./events.poster.js";
 
@@ -78,6 +79,8 @@ export const createEventSchema = z.object({
   city: z.string().trim().min(2).max(80),
   startsAt: momentSchema,
   salesOpenAt: momentSchema,
+  /** Where the event takes place, such as "Asia/Kolkata". */
+  timeZone: z.string().max(60).refine(isTimeZone, "Unknown time zone").optional(),
   ticketLimit: z.number().int().min(1).max(10).optional(),
   layout: layoutSchema,
 });
@@ -107,6 +110,10 @@ export type SetPosterInput = z.infer<typeof setPosterSchema>;
 export const setWaitingRoomSchema = z.object({ enabled: z.boolean() });
 
 export type SetWaitingRoomInput = z.infer<typeof setWaitingRoomSchema>;
+
+export const pauseSalesSchema = z.object({ paused: z.boolean() });
+
+export type PauseSalesInput = z.infer<typeof pauseSalesSchema>;
 
 export const listEventsQuerySchema = z.object({
   /** Words to find in the title, venue or city. */

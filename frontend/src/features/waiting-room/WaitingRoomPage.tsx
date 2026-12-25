@@ -80,7 +80,14 @@ function WaitingRoomContent({ event }: { event: EventDetail }) {
   }
 
   const isSoldOut = progress?.seats === "SOLD_OUT";
-  const { figure, title, text } = describeRoom({ room, status, ahead, isSoldOut, serverNow });
+  const { figure, title, text } = describeRoom({
+    room,
+    status,
+    ahead,
+    isSoldOut,
+    serverNow,
+    timeZone: event.timeZone,
+  });
   const hasPlace = status === "WAITING" || status === "INVITED" || status === "INSIDE";
   const canJoin = !hasPlace && !isSoldOut && serverNow >= Date.parse(room.opensAt);
   const eventPath = `/events/${event.id}`;
@@ -107,6 +114,12 @@ function WaitingRoomContent({ event }: { event: EventDetail }) {
         <p className="body-3 text-ink-secondary">{text}</p>
       </header>
 
+      {event.salesPaused && !isSoldOut && (
+        <FormMessage tone="info">
+          The organizer has paused ticket sales, so nobody is let in right now. Everyone keeps their
+          place in line.
+        </FormMessage>
+      )}
       {progress?.seats === "ALL_HELD" && status !== "INSIDE" && (
         <FormMessage tone="info">
           Every seat is being bought right now. Some may come back if they are not paid for within
@@ -169,8 +182,11 @@ function NoLine({ eventId }: { eventId: string }) {
   );
 }
 
+/** To notice that the organizer has paused sales while people wait here. */
+const EVENT_REFRESH_MS = 60_000;
+
 function WaitingRoomLoader({ id }: { id: string }) {
-  const event = useEvent(id);
+  const event = useEvent(id, EVENT_REFRESH_MS);
 
   if (event.isPending) return <PageSkeleton />;
   if (event.isError) {

@@ -15,11 +15,13 @@ interface RoomSituation {
   ahead: number | null;
   isSoldOut: boolean;
   serverNow: number;
+  /** Of the venue. */
+  timeZone: string;
 }
 
 /** Says in plain words what is going on and what to do next. */
 export function describeRoom(situation: RoomSituation): RoomDescription {
-  const { room, status, ahead, isSoldOut, serverNow } = situation;
+  const { room, status, ahead, isSoldOut, serverNow, timeZone } = situation;
   const timer = (label: string, end: string) => ({
     label,
     value: formatCountdown(Date.parse(end) - serverNow),
@@ -90,7 +92,7 @@ export function describeRoom(situation: RoomSituation): RoomDescription {
   if (serverNow < Date.parse(room.opensAt)) {
     return {
       title: "The waiting room is not open yet",
-      text: `It opens on ${formatDateTime(room.opensAt)}, an hour before ticket sales. There is no need to be here early, because the places in line are random.`,
+      text: `It opens on ${formatDateTime(room.opensAt, timeZone)}, an hour before ticket sales. There is no need to be here early, because the places in line are random.`,
     };
   }
   return salesAreOpen
@@ -100,6 +102,6 @@ export function describeRoom(situation: RoomSituation): RoomDescription {
       }
     : {
         title: "Join the waiting room",
-        text: `Ticket sales open on ${formatDateTime(room.salesOpenAt)}. Everyone who is here by then gets a random place in line, so it does not matter who came first.`,
+        text: `Ticket sales open on ${formatDateTime(room.salesOpenAt, timeZone)}. Everyone who is here by then gets a random place in line, so it does not matter who came first.`,
       };
 }

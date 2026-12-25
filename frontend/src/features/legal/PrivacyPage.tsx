@@ -10,7 +10,8 @@ export function PrivacyPage() {
       <LegalSection title="What we store">
         <p>
           When you create an account we store your email address, your name if you give one, and a
-          scrambled form of your password that cannot be turned back into the password itself.
+          scrambled form of your password that cannot be turned back into the password itself. If
+          you are an organizer, everyone can see your name on the pages of your events.
         </p>
         <p>
           When you use the site we store the seats you hold, your bookings, your test payments and
@@ -32,8 +33,8 @@ export function PrivacyPage() {
         </p>
         <p>
           Your browser also keeps a few small notes of its own, such as that you have signed in on
-          this device, or the seats you picked just before you were asked to sign in. They are only
-          used to make the site work.
+          this device, or the seats you picked just before you were asked to sign in, or an event
+          you have not finished typing in. They are only used to make the site work.
         </p>
       </LegalSection>
 

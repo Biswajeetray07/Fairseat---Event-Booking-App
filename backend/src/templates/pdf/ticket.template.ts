@@ -1,18 +1,17 @@
 import { readFileSync } from "node:fs";
+import { setImmediate as letOthersWork } from "node:timers/promises";
 import * as fontkit from "fontkit";
 import PDFDocument from "pdfkit";
 import qrcode from "qrcode-generator";
 
 export interface TicketPdf {
-  event: { title: string; venue: string; city: string; startsAt: Date };
+  event: { title: string; venue: string; city: string; startsAt: Date; timeZone: string };
   section: string;
   rowLabel: string;
   number: number;
   tier: string;
   qrCode: string;
   manualCode: string;
-  /** For the date, for example "Asia/Kolkata". */
-  timeZone: string;
 }
 
 /**
@@ -102,14 +101,17 @@ function drawQrCode(doc: Doc, text: string, x: number, y: number, size: number):
   doc.fill(INK);
 }
 
-/** One page to print or to keep on a phone. */
-export async function ticketPdf(ticket: TicketPdf): Promise<Buffer> {
-  const { event } = ticket;
+/** To print or to keep on a phone. One page for each ticket, all for the same event. */
+export async function ticketsPdf(tickets: TicketPdf[]): Promise<Buffer> {
   const doc = new PDFDocument({
     size: "A4",
     margin: MARGIN,
     lang: "en",
-    info: { Title: `Ticket for ${event.title}`, Author: "FairSeat" },
+    autoFirstPage: false,
+    info: {
+      Title: `${tickets.length === 1 ? "Ticket" : "Tickets"} for ${tickets[0].event.title}`,
+      Author: "FairSeat",
+    },
   });
   const chunks: Buffer[] = [];
   doc.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -118,12 +120,25 @@ export async function ticketPdf(ticket: TicketPdf): Promise<Buffer> {
     doc.on("error", reject);
   });
 
+  for (const ticket of tickets) {
+    doc.addPage();
+    drawTicket(doc, ticket);
+    await letOthersWork();
+  }
+
+  doc.end();
+  await finished;
+  return Buffer.concat(chunks);
+}
+
+function drawTicket(doc: Doc, ticket: TicketPdf): void {
+  const { event } = ticket;
   doc.font(SEMIBOLD).fontSize(12).fillColor(INK).text("FairSeat");
   doc.moveDown(1.5);
   doc.fontSize(event.title.length > LONG_TITLE ? 18 : 24).text(event.title);
   doc.moveDown(0.4);
   doc.font(REGULAR).fontSize(12).fillColor(INK_SECONDARY);
-  doc.text(formatDate(event.startsAt, ticket.timeZone));
+  doc.text(formatDate(event.startsAt, event.timeZone));
   doc.text(`${event.venue}, ${event.city}`);
   doc.y += 24;
 
@@ -152,8 +167,4 @@ export async function ticketPdf(ticket: TicketPdf): Promise<Buffer> {
     "It lets one person in, once. If you give this ticket to someone else or return it, this page stops working. The ticket in your FairSeat account is always up to date.",
     centered,
   );
-
-  doc.end();
-  await finished;
-  return Buffer.concat(chunks);
 }

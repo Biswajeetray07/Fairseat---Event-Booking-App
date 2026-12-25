@@ -67,7 +67,7 @@ const RETURNS = Prisma.sql`
 
 /** The return is on offer, and nobody is deciding about it at the moment. */
 const IS_FREE = Prisma.sql`
-  r.status = 'LISTED'
+  r.status = 'LISTED' AND r."withdrawnAt" IS NULL AND NOT ev."salesPaused"
   AND ev."startsAt" >= clock_timestamp() + ${LAST_OFFER_SECONDS}::int * interval '1 second'
   AND NOT EXISTS (
     SELECT 1 FROM return_offers o WHERE o."returnId" = r.id AND o.status = 'OFFERED'
@@ -163,6 +163,18 @@ export class ReturnOffersRepository {
     `;
   }
 
+  /** Ends the returns whose seller wants the ticket back, once nobody can buy it any more. */
+  async closeWithdrawn(): Promise<void> {
+    await prisma.$executeRaw`
+      UPDATE ticket_returns r
+      SET status = 'CANCELLED', "closedAt" = clock_timestamp()
+      WHERE r.status = 'LISTED' AND r."withdrawnAt" IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM return_offers o WHERE o."returnId" = r.id AND o.status = 'OFFERED'
+        )
+    `;
+  }
+
   /** Returned tickets that someone could get, the longest waiting ticket first. */
   async findFree(): Promise<FreeReturn[]> {
     return prisma.$queryRaw<FreeReturn[]>`
@@ -178,9 +190,9 @@ export class ReturnOffersRepository {
   /**
    * Offers the ticket to whoever has waited longest. Someone who missed it because our email did
    * not reach them comes after the others, or one person could block it for as long as no email
-   * goes out. Checks everything again, because it may have
-   * changed since findFree. The caller must hold the locks on the event and on the ticket.
-   * Returns the offer's ID, or null if there is nothing to offer or nobody to offer it to.
+   * goes out. Checks everything again, because it may have changed since findFree. The caller must
+   * hold the locks on the event and on the ticket. Returns the offer's ID, or null if there is
+   * nothing to offer or nobody to offer it to.
    */
   async offerToNext(tx: Tx, returnId: string): Promise<string | null> {
     const offers = await tx.$queryRaw<{ id: string }[]>`

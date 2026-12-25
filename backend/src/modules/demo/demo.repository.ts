@@ -1,6 +1,6 @@
 import type { DemoRun, Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
-import { COOLDOWN_SECONDS } from "./demo.constants.js";
+import { COOLDOWN_SECONDS, LOST_RUN_SECONDS } from "./demo.constants.js";
 import type { DemoStats } from "./demo.dto.js";
 
 /** ".invalid" can never be a real address, so nobody can sign up with one of these. */
@@ -17,7 +17,7 @@ export class DemoRepository {
   }
 
   /**
-   * Starts a run if the last one started long enough ago. It is a single statement on a single
+   * Starts a run if the last one has been over for long enough. It is a single statement on a single
    * row, so many visitors who press the button at once, on any server, start only one.
    */
   async claimRun(runId: string, stats: DemoStats): Promise<boolean> {
@@ -27,7 +27,8 @@ export class DemoRepository {
       ON CONFLICT (id) DO UPDATE
       SET "runId" = EXCLUDED."runId", "eventId" = NULL, "startedAt" = EXCLUDED."startedAt",
           "finishedAt" = NULL, stats = EXCLUDED.stats
-      WHERE run."startedAt" <= clock_timestamp() - ${COOLDOWN_SECONDS}::int * interval '1 second'
+      WHERE run."finishedAt" <= clock_timestamp() - ${COOLDOWN_SECONDS}::int * interval '1 second'
+         OR run."startedAt" <= clock_timestamp() - ${LOST_RUN_SECONDS}::int * interval '1 second'
     `;
     return count === 1;
   }
@@ -123,7 +124,11 @@ export class DemoRepository {
 
   // ─── After it ──────────────────────────────────────────────────────────────
 
-  /** Counts what was really saved: seats with several active bookings, and places of bots. */
+  /**
+   * Counts what was really saved: seats that several people have a ticket for, and places of bots.
+   * It counts tickets and not active bookings, because a unique index refuses a second active
+   * booking. That count could never be anything but 0, so it would prove nothing.
+   */
   async checkResult(
     eventId: string,
     botIds: string[],
@@ -132,9 +137,10 @@ export class DemoRepository {
       SELECT COUNT(*)::int AS "doubleBookings"
       FROM (
         SELECT bs."seatId"
-        FROM booking_seats bs
+        FROM tickets t
+        JOIN booking_seats bs ON bs.id = t."bookingSeatId"
         JOIN seats s ON s.id = bs."seatId"
-        WHERE s."eventId" = ${eventId} AND bs.active
+        WHERE s."eventId" = ${eventId} AND t.status = 'VALID'
         GROUP BY bs."seatId"
         HAVING COUNT(*) > 1
       ) AS seats_sold_twice

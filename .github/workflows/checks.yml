@@ -80,5 +80,7 @@ jobs:
         run: npx prettier --check .
       - name: Lint
         run: npm run lint
+      - name: Tests
+        run: npm test
       - name: Types and build
         run: npm run build

@@ -9,8 +9,10 @@ export const BOT_TRIES = 10;
 
 /** A run that takes longer is stopped. */
 export const RUN_LIMIT_SECONDS = 120;
-/** From one start to the next. Longer than a run, so there are never two at once. */
-export const COOLDOWN_SECONDS = 180;
+/** The pause after a run, so that nobody can keep the server busy with this all day. */
+export const COOLDOWN_SECONDS = 60;
+/** A server that crashed never says that its run is over. After this, a new one can start. */
+export const LOST_RUN_SECONDS = 180;
 
 /** Leaves some database connections for real visitors. */
 export const DEMO_CONNECTIONS = Math.max(1, Math.floor(env.DATABASE_POOL_SIZE * 0.6));

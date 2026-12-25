@@ -10,6 +10,7 @@ import { env } from "../../config/env.js";
 import type { Role } from "../../generated/prisma/client.js";
 import { signAccessToken } from "../../lib/jwt.js";
 import { prisma } from "../../lib/prisma.js";
+import { runRetentionCleanup } from "../../lib/retention-cleanup.js";
 import { SIGNATURE_HEADER, signMessage } from "../../service/payment/fake-pay.signature.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
 import { eventsService } from "../events/events.service.js";
@@ -290,6 +291,24 @@ describe("paying for a booking", { timeout: 60_000 }, () => {
     const res = await startPayment(buyer, bookingId);
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe("HOLD_EXPIRED");
+  });
+});
+
+describe("old messages of the provider", { timeout: 60_000 }, () => {
+  it("are forgotten after 30 days", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    const [old, recent] = [randomUUID(), randomUUID()];
+    await prisma.webhookEvent.createMany({
+      data: [
+        { id: old, receivedAt: new Date(Date.now() - 31 * day) },
+        { id: recent, receivedAt: new Date(Date.now() - 29 * day) },
+      ],
+    });
+
+    await runRetentionCleanup();
+
+    const left = await prisma.webhookEvent.findMany({ where: { id: { in: [old, recent] } } });
+    expect(left.map((message) => message.id)).toEqual([recent]);
   });
 });
 

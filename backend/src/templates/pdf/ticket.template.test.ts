@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ticketPdf, type TicketPdf } from "./ticket.template.js";
+import { ticketsPdf, type TicketPdf } from "./ticket.template.js";
 
 const TICKET: TicketPdf = {
   event: {
@@ -7,6 +7,7 @@ const TICKET: TicketPdf = {
     venue: "Harbour Arena",
     city: "Mumbai",
     startsAt: new Date("2027-03-14T13:30:00Z"),
+    timeZone: "Asia/Kolkata",
   },
   section: "Balcony",
   rowLabel: "C",
@@ -14,8 +15,9 @@ const TICKET: TicketPdf = {
   tier: "Standard",
   qrCode: `1b0fc3d2-6d5c-4c5e-9d5b-0a1b2c3d4e5f.1.${"a".repeat(43)}`,
   manualCode: "1B0FC3D2K7QP9DXM",
-  timeZone: "Asia/Kolkata",
 };
+
+const ticketPdf = (ticket: TicketPdf) => ticketsPdf([ticket]);
 
 function countPages(pdf: Buffer): number {
   return pdf.toString("latin1").match(/\/Type \/Page\b/g)?.length ?? 0;
@@ -43,6 +45,12 @@ describe("a ticket as a PDF", () => {
     });
 
     expect(countPages(pdf)).toBe(1);
+  });
+
+  it("has one page for each ticket", async () => {
+    const pdf = await ticketsPdf([12, 13, 14].map((number) => ({ ...TICKET, number })));
+
+    expect(countPages(pdf)).toBe(3);
   });
 
   it("does not mix up tickets that are made at the same moment", async () => {

@@ -3,7 +3,9 @@ import { prisma } from "../../lib/prisma.js";
 
 const SCANNED_TICKET = {
   id: true,
+  ownerId: true,
   qrVersion: true,
+  checkedInAt: true,
   bookingSeat: {
     select: {
       booking: { select: { eventId: true } },
@@ -34,6 +36,35 @@ export class CheckInRepository {
   async findTicketsByPrefix(eventId: string, idPrefix: string): Promise<ScannedTicketRecord[]> {
     return prisma.ticket.findMany({
       where: { id: { startsWith: idPrefix }, bookingSeat: { booking: { eventId } } },
+      select: SCANNED_TICKET,
+    });
+  }
+
+  /** The tickets that this scan let people in with. Usually one, or all of a group. */
+  async findCheckedIn(eventId: string, checkInId: string): Promise<ScannedTicketRecord[]> {
+    return prisma.ticket.findMany({
+      where: { checkInId, bookingSeat: { booking: { eventId } } },
+      orderBy: { bookingSeat: { seatId: "asc" } },
+      select: SCANNED_TICKET,
+    });
+  }
+
+  /**
+   * Tickets that one person has for the event and nobody has used. Leaves out those with a working
+   * link, because a friend is supposed to come with them.
+   */
+  async findUnused(eventId: string, ownerId: string): Promise<ScannedTicketRecord[]> {
+    return prisma.ticket.findMany({
+      where: {
+        ownerId,
+        status: "VALID",
+        checkedInAt: null,
+        bookingSeat: { booking: { eventId } },
+        transfers: {
+          none: { claimedAt: null, cancelledAt: null, expiresAt: { gt: new Date() } },
+        },
+      },
+      orderBy: { bookingSeat: { seatId: "asc" } },
       select: SCANNED_TICKET,
     });
   }

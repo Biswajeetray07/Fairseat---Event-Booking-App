@@ -37,7 +37,10 @@ export class TicketReturnsService {
           code: "RETURNS_CLOSED",
         });
       }
-      if (await ticketReturnsRepository.hasListed(tx, ticketId)) return;
+      if (await ticketReturnsRepository.hasListed(tx, ticketId)) {
+        await ticketReturnsRepository.keepOffering(tx, ticketId);
+        return;
+      }
 
       if (await ticketSharingRepository.hasWorkingLink(tx, ticketId, now)) {
         throw new ConflictError("Turn off the link to this ticket before you return it", {
@@ -52,17 +55,17 @@ export class TicketReturnsService {
   }
 
   /**
-   * Takes the ticket off offer again, unless someone is deciding about it right now. Doing it
-   * twice changes nothing.
+   * Takes the ticket off offer again. If someone is deciding about it right now, they keep the time
+   * they were promised, but nobody comes after them. Otherwise a long waitlist could keep the
+   * seller from ever getting the ticket back. Doing it twice changes nothing.
    */
   async withdraw(userId: string, ticketId: string): Promise<TicketReturnDTO> {
     await bookingsRepository.transaction(async (tx) => {
       await ticketsRepository.lockOwned(tx, ticketId, userId);
       const now = await bookingsRepository.readClock(tx);
       if (await returnOffersRepository.hasOpen(tx, ticketId, now)) {
-        throw new ConflictError("Someone is deciding about your ticket. Try again in 10 minutes.", {
-          code: "TICKET_OFFERED",
-        });
+        await ticketReturnsRepository.stopOffering(tx, ticketId, now);
+        return;
       }
       await ticketReturnsRepository.cancelListed(tx, ticketId, now);
     });

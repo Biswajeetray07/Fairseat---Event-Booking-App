@@ -13,6 +13,7 @@ const EVENT_SUMMARY = {
   city: true,
   startsAt: true,
   salesOpenAt: true,
+  timeZone: true,
   status: true,
   posterPath: true,
   priceTiers: {
@@ -26,6 +27,8 @@ const EVENT_DETAIL = {
   description: true,
   ticketLimit: true,
   waitingRoom: true,
+  salesPaused: true,
+  organizer: { select: { name: true } },
   _count: { select: { seats: true } },
 } satisfies Prisma.EventSelect;
 
@@ -128,6 +131,7 @@ export class EventsRepository {
         salesOpenAt: true,
         ticketLimit: true,
         waitingRoom: true,
+        salesPaused: true,
         isDemo: true,
       },
     });
@@ -171,13 +175,24 @@ export class EventsRepository {
     return tiers.map((tier) => ({ ...tier, revenue: Number(tier.revenue) }));
   }
 
-  /** Saves the event with all its seats, or nothing at all. */
+  /**
+   * Saves the event with all its seats, or nothing at all. Returns null if the organizer already
+   * has as many open events as they can: drafts, and events that have not started yet.
+   */
   async create(
     organizerId: string,
     fields: EventFields,
     layout: EventLayout,
-  ): Promise<EventDetailRecord> {
+    maxOpenEvents: number,
+  ): Promise<EventDetailRecord | null> {
     return prisma.$transaction(async (tx) => {
+      // Requests that arrive together wait here for each other, so they cannot all pass the check
+      await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${organizerId} FOR NO KEY UPDATE`;
+      const openEvents = await tx.event.count({
+        where: { organizerId, OR: [{ status: "DRAFT" }, { startsAt: { gt: new Date() } }] },
+      });
+      if (openEvents >= maxOpenEvents) return null;
+
       const { id } = await tx.event.create({ data: { ...fields, organizerId } });
       await saveLayout(tx, id, layout);
       return tx.event.findUniqueOrThrow({ where: { id }, select: EVENT_DETAIL });
@@ -210,6 +225,14 @@ export class EventsRepository {
     }, TRANSACTION_LIMITS);
   }
 
+  /** Also deletes its price tiers and seats. Returns false if it is no longer a draft. */
+  async deleteDraft(id: string, organizerId: string): Promise<boolean> {
+    const { count } = await prisma.event.deleteMany({
+      where: { id, organizerId, status: "DRAFT" },
+    });
+    return count === 1;
+  }
+
   /**
    * Returns false if the event is published and its sales are open. Checked in the same step as
    * the change, so sales cannot open in between.
@@ -222,6 +245,15 @@ export class EventsRepository {
         OR: [{ status: "DRAFT" }, { salesOpenAt: { gt: new Date() } }],
       },
       data: { waitingRoom },
+    });
+    return count === 1;
+  }
+
+  /** Returns false if the event is still a draft. */
+  async setSalesPaused(id: string, organizerId: string, salesPaused: boolean): Promise<boolean> {
+    const { count } = await prisma.event.updateMany({
+      where: { id, organizerId, status: "PUBLISHED" },
+      data: { salesPaused },
     });
     return count === 1;
   }

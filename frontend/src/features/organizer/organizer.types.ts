@@ -28,6 +28,7 @@ export interface EventInput {
   /** Both moments are ISO strings with a time zone. */
   startsAt: string;
   salesOpenAt: string;
+  timeZone: string;
   ticketLimit: number;
   layout?: LayoutInput;
 }

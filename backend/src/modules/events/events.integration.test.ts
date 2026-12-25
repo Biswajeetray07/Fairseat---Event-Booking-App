@@ -7,6 +7,7 @@ import { signAccessToken } from "../../lib/jwt.js";
 import { prisma } from "../../lib/prisma.js";
 import { cache } from "../../service/cache/cache.service.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
+import { MAX_OPEN_EVENTS } from "./events.service.js";
 
 // The real app and a real PostgreSQL database. Nothing is mocked.
 
@@ -22,6 +23,10 @@ let buyer: string;
 
 /** Creates an account and returns its Authorization header. */
 async function createAccount(role: Role): Promise<string> {
+  return (await createUser(role)).authorization;
+}
+
+async function createUser(role: Role): Promise<{ id: string; authorization: string }> {
   const user = await prisma.user.create({
     data: {
       email: `${TEST_PREFIX}${randomUUID()}@test.local`,
@@ -30,7 +35,7 @@ async function createAccount(role: Role): Promise<string> {
       role,
     },
   });
-  return `Bearer ${signAccessToken({ userId: user.id })}`;
+  return { id: user.id, authorization: `Bearer ${signAccessToken({ userId: user.id })}` };
 }
 
 function daysFromNow(days: number): string {
@@ -139,6 +144,40 @@ describe("creating an event", { timeout: 30_000 }, () => {
     expect(await prisma.seat.count({ where: { eventId: id } })).toBe(5000);
   });
 
+  it("remembers the time zone of the venue, and uses India's without one", async () => {
+    const abroad = await postEvent(organizer, eventInput({ timeZone: "Europe/London" }));
+    const atHome = await postEvent(organizer);
+
+    expect(abroad.body.data.timeZone).toBe("Europe/London");
+    expect(atHome.body.data.timeZone).toBe("Asia/Kolkata");
+  });
+
+  it("stops at 100 drafts and upcoming events, also for requests at the same moment", async () => {
+    const { id: organizerId, authorization } = await createUser("ORGANIZER");
+    const upcoming = { organizerId, category: "FEST" as const, venue: "Hall", city: "Pune" };
+    await prisma.event.createMany({
+      data: Array.from({ length: MAX_OPEN_EVENTS - 1 }, (_, index) => ({
+        ...upcoming,
+        title: `Event ${index}`,
+        startsAt: daysFromNow(9),
+        salesOpenAt: daysFromNow(1),
+      })),
+    });
+
+    const answers = await Promise.all([1, 2, 3].map(() => postEvent(authorization)));
+
+    expect(answers.map((res) => res.status).sort()).toEqual([201, 422, 422]);
+    expect(answers.find((res) => res.status === 422)?.body.error.code).toBe("EVENT_LIMIT");
+
+    // An event that is over makes room for a new one
+    const past = await prisma.event.findFirstOrThrow({ where: { organizerId, title: "Event 0" } });
+    await prisma.event.update({
+      where: { id: past.id },
+      data: { status: "PUBLISHED", startsAt: daysFromNow(-1) },
+    });
+    expect((await postEvent(authorization)).status).toBe(201);
+  });
+
   it("is only for signed-in organizers", async () => {
     expect((await request(app).post(OWN_EVENTS).send(eventInput())).status).toBe(401);
     expect((await postEvent(buyer)).status).toBe(403);
@@ -151,6 +190,8 @@ describe("creating an event", { timeout: 30_000 }, () => {
       "salesOpenAt",
     ],
     ["a time without a time zone", { startsAt: "2030-01-01T19:00:00" }, "startsAt"],
+    ["a time zone that does not exist", { timeZone: "Asia/Nowhere" }, "timeZone"],
+    ["an offset in place of a time zone", { timeZone: "+05:30" }, "timeZone"],
     [
       "a section with an unknown price tier",
       {
@@ -232,11 +273,35 @@ describe("editing and publishing", { timeout: 30_000 }, () => {
 
     const shown = await request(app).get(`/api/events/${id}`);
     expect(shown.status).toBe(200);
-    expect(shown.body.data.seatCount).toBe(10);
+    expect(shown.body.data).toMatchObject({ seatCount: 10, salesPaused: false });
+    // This organizer has not set a name
+    expect(shown.body.data.organizerName).toBeNull();
 
     const edited = await patch(id, { title: "Too late" });
     expect(edited.status).toBe(409);
     expect(edited.body.error.code).toBe("EVENT_PUBLISHED");
+  });
+
+  it("deletes a draft with its seats, but only for its organizer", async () => {
+    const id = await createDraft();
+    const remove = (authorization: string) =>
+      request(app).delete(`${OWN_EVENTS}/${id}`).set("Authorization", authorization);
+
+    expect((await remove(otherOrganizer)).status).toBe(404);
+    expect((await remove(organizer)).status).toBe(200);
+
+    expect(await prisma.seat.count({ where: { eventId: id } })).toBe(0);
+    expect((await remove(organizer)).status).toBe(404);
+  });
+
+  it("never deletes a published event", async () => {
+    const id = await createDraft();
+    await publish(id);
+
+    const res = await request(app).delete(`${OWN_EVENTS}/${id}`).set("Authorization", organizer);
+
+    expect([res.status, res.body.error.code]).toEqual([409, "EVENT_PUBLISHED"]);
+    expect((await request(app).get(`/api/events/${id}`)).status).toBe(200);
   });
 
   it("refuses to publish an event that has already started", async () => {

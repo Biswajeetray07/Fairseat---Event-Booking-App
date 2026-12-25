@@ -1,11 +1,19 @@
-/** A ticket that let someone in. Dates arrive as ISO strings. */
-export interface CheckedInTicket {
+export interface TicketSeat {
   section: string;
   rowLabel: string;
   number: number;
   /** The name of the price tier. */
   tier: string;
+}
+
+/** A ticket that let someone in. Dates arrive as ISO strings. */
+export interface CheckedInTicket extends TicketSeat {
   checkedInAt: string;
+}
+
+export interface CheckInResult extends CheckedInTicket {
+  /** Seats that the same person has an unused ticket for. They can all come in with this scan. */
+  others: TicketSeat[];
 }
 
 export interface CheckInProgress {

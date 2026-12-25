@@ -103,6 +103,13 @@ export class PaymentsRepository {
     return count === 1;
   }
 
+  async deleteWebhookEventsBefore(cutoff: Date): Promise<number> {
+    const { count } = await prisma.webhookEvent.deleteMany({
+      where: { receivedAt: { lt: cutoff } },
+    });
+    return count;
+  }
+
   /** The seats of a booking never change, so this can be read before anything is locked. */
   async findBookingOf(tx: Tx, paymentId: string) {
     const payment = await tx.payment.findUnique({

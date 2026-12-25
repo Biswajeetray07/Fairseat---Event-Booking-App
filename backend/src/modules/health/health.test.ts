@@ -13,6 +13,18 @@ describe("GET /healthz", () => {
     expect(res.body).toEqual({ status: "ok", database: "up" });
   });
 
+  it("returns 200 when every database connection is in use for a while", async () => {
+    let finish = (): void => {};
+    const slow = new Promise<void>((resolve) => (finish = resolve));
+    vi.spyOn(prisma, "$queryRaw").mockReturnValueOnce(slow as never);
+
+    const res = await request(app).get("/healthz");
+    finish();
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: "ok", database: "busy" });
+  });
+
   it("returns 503 when the database is down", async () => {
     vi.spyOn(prisma, "$queryRaw").mockRejectedValueOnce(new Error("connection refused"));
 

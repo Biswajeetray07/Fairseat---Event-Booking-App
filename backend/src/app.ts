@@ -34,7 +34,7 @@ const app = express();
 
 app.disable("x-powered-by");
 // Without a proxy, trusting its headers would let clients fake their address
-if (env.TRUST_PROXY !== undefined) app.set("trust proxy", env.TRUST_PROXY);
+if (env.TRUST_PROXY) app.set("trust proxy", env.TRUST_PROXY);
 
 // ─── Runs on every request ───
 app.use(requestLogger);

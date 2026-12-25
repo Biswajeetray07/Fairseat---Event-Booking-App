@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { authenticate } from "../../middleware/authenticate.js";
+import { openStreamLimit } from "../../middleware/open-stream-limit.js";
 import { waitingRoomController } from "./waiting-room.controller.js";
 import { joinLimit, streamLimit } from "./waiting-room.rate-limits.js";
 
@@ -10,7 +11,12 @@ import { joinLimit, streamLimit } from "./waiting-room.rate-limits.js";
 export const waitingRoomRouter = Router();
 
 waitingRoomRouter.get("/:id/waiting-room", authenticate, waitingRoomController.getOwn);
-waitingRoomRouter.get("/:id/waiting-room/stream", streamLimit, waitingRoomController.stream);
+waitingRoomRouter.get(
+  "/:id/waiting-room/stream",
+  streamLimit,
+  openStreamLimit,
+  waitingRoomController.stream,
+);
 waitingRoomRouter.post("/:id/waiting-room", authenticate, joinLimit, waitingRoomController.join);
 waitingRoomRouter.post(
   "/:id/waiting-room/enter",

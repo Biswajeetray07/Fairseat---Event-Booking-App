@@ -126,7 +126,7 @@ export class WaitingRoomRepository {
     const events = await prisma.$queryRaw<{ id: string }[]>`
       SELECT e.id
       FROM events e
-      WHERE e."waitingRoom" AND e.status = 'PUBLISHED'
+      WHERE e."waitingRoom" AND e.status = 'PUBLISHED' AND NOT e."salesPaused"
         AND e."salesOpenAt" <= now() AND e."startsAt" > now()
         AND EXISTS (
           SELECT 1 FROM waiting_room_entries w WHERE w."eventId" = e.id AND w.status = 'WAITING'

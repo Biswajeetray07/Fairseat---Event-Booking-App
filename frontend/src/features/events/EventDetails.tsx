@@ -1,4 +1,10 @@
-import { ArrowLeftIcon, CalendarBlankIcon, MapPinIcon, TicketIcon } from "@phosphor-icons/react";
+import {
+  ArrowLeftIcon,
+  CalendarBlankIcon,
+  MapPinIcon,
+  TicketIcon,
+  UserCircleIcon,
+} from "@phosphor-icons/react";
 import { Badge } from "../../components/ui/Badge";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { TextLink } from "../../components/ui/TextLink";
@@ -7,7 +13,7 @@ import { formatDateTime, formatMoney } from "../../lib/format";
 import { EVENT_CATEGORIES } from "./event-categories";
 import type { EventDetail } from "./events.types";
 
-export type SaleState = "not-open" | "open" | "closed";
+export type SaleState = "not-open" | "open" | "paused" | "closed";
 
 /** The top of the event page: what, when, where and for how much. */
 export function EventDetails({ event, sale }: { event: EventDetail; sale: SaleState }) {
@@ -37,7 +43,7 @@ export function EventDetails({ event, sale }: { event: EventDetail; sale: SaleSt
           <ul className="body-3 flex flex-col gap-x-6 gap-y-2 text-ink-secondary md:flex-row md:flex-wrap">
             <li className="flex items-center gap-2">
               <CalendarBlankIcon size={20} className="shrink-0" aria-hidden="true" />
-              {formatDateTime(event.startsAt)}
+              {formatDateTime(event.startsAt, event.timeZone)}
             </li>
             <li className="flex items-center gap-2">
               <MapPinIcon size={20} className="shrink-0" aria-hidden="true" />
@@ -47,6 +53,12 @@ export function EventDetails({ event, sale }: { event: EventDetail; sale: SaleSt
               <TicketIcon size={20} className="shrink-0" aria-hidden="true" />
               Up to {event.ticketLimit} tickets per person
             </li>
+            {event.organizerName && (
+              <li className="flex items-center gap-2">
+                <UserCircleIcon size={20} className="shrink-0" aria-hidden="true" />
+                Organized by {event.organizerName}
+              </li>
+            )}
           </ul>
           {event.description && <p className="body-3 text-ink-secondary">{event.description}</p>}
         </div>
@@ -73,8 +85,14 @@ export function EventDetails({ event, sale }: { event: EventDetail; sale: SaleSt
 
       {sale === "not-open" && (
         <FormMessage tone="info">
-          Ticket sales open on {formatDateTime(event.salesOpenAt)}. Until then you can look at the
-          seats, but not pick them.
+          Ticket sales open on {formatDateTime(event.salesOpenAt, event.timeZone)}. Until then you
+          can look at the seats, but not pick them.
+        </FormMessage>
+      )}
+      {sale === "paused" && (
+        <FormMessage tone="info">
+          The organizer has paused ticket sales. Tickets that were sold stay valid, and you can
+          still pay for seats that you are holding. This page tells you when sales go on.
         </FormMessage>
       )}
       {sale === "closed" && (

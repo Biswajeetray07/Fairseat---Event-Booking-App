@@ -1,5 +1,5 @@
 import { CalendarBlankIcon, MapPinIcon, TicketIcon } from "@phosphor-icons/react";
-import { useParams } from "react-router";
+import { useNavigate, useParams } from "react-router";
 import { ButtonLink } from "../../components/ui/ButtonLink";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { FormMessage } from "../../components/ui/FormMessage";
@@ -8,16 +8,20 @@ import { errorMessage } from "../../lib/api-errors";
 import { formatDateTime, formatMoney, formatNumber } from "../../lib/format";
 import { EventSales } from "./EventSales";
 import { EventStatusBadge } from "./EventStatusBadge";
-import { usePublishEvent } from "./organizer.hooks";
+import { useDeleteDraft, usePublishEvent } from "./organizer.hooks";
 import type { OwnEventDetail } from "./organizer.types";
 import { OrganizerPageFrame } from "./OrganizerPageFrame";
 import { OwnEventLoader } from "./OwnEventLoader";
 import { PosterEditor } from "./PosterEditor";
+import { SalesPause } from "./SalesPause";
 import { WaitingRoomSwitch } from "./WaitingRoomSwitch";
 
-/** A draft's own actions: change it, or make it public after a second look. */
+/** A draft's own actions: change it, delete it, or make it public after a second look. */
 function DraftActions({ event }: { event: OwnEventDetail }) {
+  const navigate = useNavigate();
   const publish = usePublishEvent(event.id);
+  const remove = useDeleteDraft(event.id);
+  const error = publish.error ?? remove.error;
 
   return (
     <section
@@ -32,7 +36,7 @@ function DraftActions({ event }: { event: OwnEventDetail }) {
         </p>
       </div>
 
-      {publish.isError && <FormMessage tone="error">{errorMessage(publish.error)}</FormMessage>}
+      {error && <FormMessage tone="error">{errorMessage(error)}</FormMessage>}
 
       <div className="flex flex-wrap gap-2">
         <ConfirmButton
@@ -43,11 +47,30 @@ function DraftActions({ event }: { event: OwnEventDetail }) {
           cancelLabel="Not yet"
           busyLabel="Publishing your event"
           isBusy={publish.isPending}
-          onConfirm={() => publish.mutate()}
+          disabled={remove.isPending}
+          onConfirm={() => {
+            remove.reset();
+            publish.mutate();
+          }}
         />
         <ButtonLink to={`/organizer/events/${event.id}/edit`} variant="secondary">
           Change the draft
         </ButtonLink>
+        <ConfirmButton
+          label="Delete the draft"
+          question="Delete this draft with all its seats and prices? You cannot get it back."
+          confirmLabel="Yes, delete it"
+          cancelLabel="Keep it"
+          busyLabel="Deleting your draft"
+          isBusy={remove.isPending}
+          disabled={publish.isPending}
+          onConfirm={() => {
+            publish.reset();
+            remove.mutate(undefined, {
+              onSuccess: () => void navigate("/organizer", { replace: true }),
+            });
+          }}
+        />
       </div>
     </section>
   );
@@ -67,7 +90,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
         <ul className="body-3 flex flex-col gap-x-6 gap-y-2 text-ink-secondary md:flex-row md:flex-wrap">
           <li className="flex items-center gap-2">
             <CalendarBlankIcon size={20} className="shrink-0" aria-hidden="true" />
-            {formatDateTime(event.startsAt)}
+            {formatDateTime(event.startsAt, event.timeZone)}
           </li>
           <li className="flex items-center gap-2">
             <MapPinIcon size={20} className="shrink-0" aria-hidden="true" />
@@ -80,7 +103,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
         </ul>
         {event.description && <p className="body-3 text-ink-secondary">{event.description}</p>}
         <p className="body-6 text-ink-secondary">
-          Ticket sales open on {formatDateTime(event.salesOpenAt)}.
+          Ticket sales open on {formatDateTime(event.salesOpenAt, event.timeZone)}.
         </p>
       </header>
 
@@ -93,6 +116,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
             </ButtonLink>
           </div>
           <EventSales eventId={event.id} />
+          <SalesPause event={event} />
           <WaitingRoomSwitch event={event} />
           <PosterEditor event={event} />
         </>

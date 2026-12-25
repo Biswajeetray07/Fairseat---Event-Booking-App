@@ -39,6 +39,9 @@ import type {
   UpdateEventInput,
 } from "./events.validator.js";
 
+/** Drafts, and events that have not started yet. Each one can have 5,000 seats. */
+export const MAX_OPEN_EVENTS = 100;
+
 function fieldError(field: string, message: string): BadRequestError {
   return new BadRequestError("Validation failed", { details: [{ field, message }] });
 }
@@ -50,7 +53,7 @@ function checkSaleOpensBeforeStart(event: { salesOpenAt: Date; startsAt: Date })
 }
 
 function alreadyPublishedError(): ConflictError {
-  return new ConflictError("A published event can no longer be changed", {
+  return new ConflictError("A published event can no longer be changed or deleted", {
     code: "EVENT_PUBLISHED",
   });
 }
@@ -118,7 +121,14 @@ export class EventsService {
     checkSaleOpensBeforeStart(input);
 
     const { layout, ...fields } = input;
-    return toEventDetailDTO(await eventsRepository.create(organizerId, fields, layout));
+    const event = await eventsRepository.create(organizerId, fields, layout, MAX_OPEN_EVENTS);
+    if (!event) {
+      throw new UnprocessableError(
+        `You can have at most ${MAX_OPEN_EVENTS} drafts and upcoming events. Delete a draft that you no longer need.`,
+        { code: "EVENT_LIMIT" },
+      );
+    }
+    return toEventDetailDTO(event);
   }
 
   async update(id: string, organizerId: string, input: UpdateEventInput): Promise<EventDetailDTO> {
@@ -137,6 +147,13 @@ export class EventsService {
     return toEventDetailDTO(updated);
   }
 
+  /** Only a draft, because people may have bought tickets for a published event. */
+  async deleteDraft(id: string, organizerId: string): Promise<void> {
+    const event = await this.findOwned(id, organizerId);
+    if (!(await eventsRepository.deleteDraft(id, organizerId))) throw alreadyPublishedError();
+    await this.deleteUnusedFile(event.posterPath);
+  }
+
   /** Can also change after publishing, but not once sales are open. */
   async setWaitingRoom(id: string, organizerId: string, enabled: boolean): Promise<EventDetailDTO> {
     await this.findOwned(id, organizerId);
@@ -145,6 +162,19 @@ export class EventsService {
         "Ticket sales are open, so the waiting room can no longer be turned on or off",
         { code: "SALE_STARTED" },
       );
+    }
+    await eventsCache.clear(id);
+    return this.getOwn(id, organizerId);
+  }
+
+  /**
+   * Stops new sales, or lets them go on. Whoever is holding seats can still pay for them. People in
+   * the waiting room keep their places, but nobody else is let in.
+   */
+  async setSalesPaused(id: string, organizerId: string, paused: boolean): Promise<EventDetailDTO> {
+    await this.findOwned(id, organizerId);
+    if (!(await eventsRepository.setSalesPaused(id, organizerId, paused))) {
+      throw new ConflictError("A draft has no sales to pause", { code: "EVENT_NOT_PUBLISHED" });
     }
     await eventsCache.clear(id);
     return this.getOwn(id, organizerId);

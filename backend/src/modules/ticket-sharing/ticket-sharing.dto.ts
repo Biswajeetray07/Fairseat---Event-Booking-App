@@ -8,7 +8,14 @@ export interface ShareLinkDTO {
 
 /** What anyone with the link can see before claiming. Not the QR code, and not who sent it. */
 export interface SharedTicketDTO {
-  event: { id: string; title: string; venue: string; city: string; startsAt: Date };
+  event: {
+    id: string;
+    title: string;
+    venue: string;
+    city: string;
+    startsAt: Date;
+    timeZone: string;
+  };
   section: string;
   rowLabel: string;
   number: number;

@@ -13,6 +13,22 @@ export class TicketReturnsRepository {
     await tx.ticketReturn.create({ data: { ticketId, sellerId, createdAt: now } });
   }
 
+  /** Nobody else is asked. For a return that someone is deciding about right now. */
+  async stopOffering(tx: Tx, ticketId: string, now: Date): Promise<void> {
+    await tx.ticketReturn.updateMany({
+      where: { ticketId, status: "LISTED", withdrawnAt: null },
+      data: { withdrawnAt: now },
+    });
+  }
+
+  /** For a seller who changed their mind again. */
+  async keepOffering(tx: Tx, ticketId: string): Promise<void> {
+    await tx.ticketReturn.updateMany({
+      where: { ticketId, status: "LISTED" },
+      data: { withdrawnAt: null },
+    });
+  }
+
   async cancelListed(tx: Tx, ticketId: string, now: Date): Promise<void> {
     await tx.ticketReturn.updateMany({
       where: { ticketId, status: "LISTED" },

@@ -48,7 +48,7 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
         <ul className="body-6 flex flex-col gap-1 text-ink-secondary">
           <li className="flex items-center gap-2">
             <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
-            {formatDateTime(event.startsAt)}
+            {formatDateTime(event.startsAt, event.timeZone)}
           </li>
           <li className="flex items-center gap-2">
             <MapPinIcon size={16} className="shrink-0" aria-hidden="true" />

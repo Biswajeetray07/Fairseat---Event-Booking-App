@@ -44,7 +44,7 @@ function activeHoldError(bookingId: string): ConflictError {
   });
 }
 
-function assertOnSale({ salesOpenAt, startsAt }: SaleDetails): void {
+function assertOnSale({ salesOpenAt, startsAt, salesPaused }: SaleDetails): void {
   const now = new Date();
   if (now < salesOpenAt) {
     throw new ForbiddenError("Ticket sales have not opened yet", {
@@ -54,6 +54,11 @@ function assertOnSale({ salesOpenAt, startsAt }: SaleDetails): void {
   }
   if (now >= startsAt) {
     throw new ForbiddenError("This event has already started", { code: "SALE_CLOSED" });
+  }
+  if (salesPaused) {
+    throw new ForbiddenError("The organizer has paused ticket sales. Please come back later.", {
+      code: "SALES_PAUSED",
+    });
   }
 }
 

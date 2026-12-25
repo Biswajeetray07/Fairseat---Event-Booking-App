@@ -6,7 +6,7 @@ const QUESTIONS = [
   {
     question: "How long are my seats held?",
     answer:
-      "For 10 minutes from the moment you pick them. The checkout page shows a countdown. When it reaches zero, the seats go back on sale.",
+      "For 10 minutes from the moment you press the button to hold them. Picking a seat on the map does not hold it yet. The checkout page shows a countdown. When it reaches zero, the seats go back on sale.",
   },
   {
     question: "What if my payment goes through after the hold ran out?",
@@ -42,6 +42,11 @@ const QUESTIONS = [
     question: "Can I give a ticket to a friend?",
     answer:
       "Yes. Open the ticket and create a link for it. Your friend claims the ticket with their own account and gets a new QR code, and yours stops working. The link works once, for up to 48 hours.",
+  },
+  {
+    question: "We are coming as a group. Does everyone need a phone?",
+    answer:
+      "No. Every seat has its own ticket and QR code, but if all of them are in your account, you can come in together. The person at the door scans one ticket and can let in the whole group.",
   },
   {
     question: "What if I cannot go? Can I resell my ticket?",

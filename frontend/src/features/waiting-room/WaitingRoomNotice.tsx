@@ -6,16 +6,17 @@ import type { WaitingRoom } from "./waiting-room.types";
 interface WaitingRoomNoticeProps {
   eventId: string;
   opensAt: string;
+  /** Of the venue. */
+  timeZone: string;
   /** Undefined for visitors, and until it has been loaded. */
   room: WaitingRoom | undefined;
   serverNow: number;
 }
 
-function describe(
-  room: WaitingRoom | undefined,
-  opensAt: string,
-  serverNow: number,
-): { text: string; button: string } {
+function describe({ room, opensAt, timeZone, serverNow }: WaitingRoomNoticeProps): {
+  text: string;
+  button: string;
+} {
   const status = room && statusAt(room, serverNow);
 
   if (status === "INVITED" && room?.expiresAt) {
@@ -36,7 +37,7 @@ function describe(
   }
   if (serverNow < Date.parse(opensAt)) {
     return {
-      text: `This event has a waiting room, so nobody wins by clicking faster. It opens on ${formatDateTime(opensAt)}, an hour before ticket sales.`,
+      text: `This event has a waiting room, so nobody wins by clicking faster. It opens on ${formatDateTime(opensAt, timeZone)}, an hour before ticket sales.`,
       button: "See the waiting room",
     };
   }
@@ -47,8 +48,8 @@ function describe(
 }
 
 /** Takes the place of the list of picked seats until it is the visitor's turn. */
-export function WaitingRoomNotice({ eventId, opensAt, room, serverNow }: WaitingRoomNoticeProps) {
-  const { text, button } = describe(room, opensAt, serverNow);
+export function WaitingRoomNotice(props: WaitingRoomNoticeProps) {
+  const { text, button } = describe(props);
 
   return (
     <aside
@@ -61,7 +62,7 @@ export function WaitingRoomNotice({ eventId, opensAt, room, serverNow }: Waiting
         </h2>
         <p className="body-6 text-ink-secondary">{text}</p>
       </div>
-      <ButtonLink to={`/events/${eventId}/waiting-room`}>{button}</ButtonLink>
+      <ButtonLink to={`/events/${props.eventId}/waiting-room`}>{button}</ButtonLink>
     </aside>
   );
 }

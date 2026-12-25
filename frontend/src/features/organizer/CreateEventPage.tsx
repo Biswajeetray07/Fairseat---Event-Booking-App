@@ -1,16 +1,67 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
+import { Button } from "../../components/ui/Button";
+import { FormMessage } from "../../components/ui/FormMessage";
 import { usePageTitle } from "../../hooks/usePageTitle";
-import { emptyDraft } from "./event-form";
+import { useSession } from "../auth/auth.hooks";
+import { emptyDraft, type EventDraft } from "./event-form";
 import { EventForm } from "./EventForm";
 import { useCreateEvent } from "./organizer.hooks";
 import { OrganizerPageFrame } from "./OrganizerPageFrame";
+import { clearSavedDraft, loadSavedDraft, saveDraft } from "./saved-draft";
+
+function CreateEvent({ userId }: { userId: string }) {
+  const navigate = useNavigate();
+  const create = useCreateEvent();
+  const [{ initial, isRestored }, setStart] = useState(() => {
+    const saved = loadSavedDraft(userId);
+    return { initial: saved ?? emptyDraft(), isRestored: saved !== null };
+  });
+  const remember = useCallback((draft: EventDraft) => saveDraft(userId, draft), [userId]);
+
+  function startOver(): void {
+    clearSavedDraft(userId);
+    create.reset();
+    setStart({ initial: emptyDraft(), isRestored: false });
+  }
+
+  return (
+    <>
+      {isRestored && (
+        <div className="flex flex-col items-start gap-3">
+          <FormMessage tone="info">
+            We kept what you typed here before. Go on with it, or start with an empty form.
+          </FormMessage>
+          <Button variant="secondary" size="sm" disabled={create.isPending} onClick={startOver}>
+            Start over
+          </Button>
+        </div>
+      )}
+      <EventForm
+        // An empty form is a new one
+        key={initial.tiers[0].key}
+        initial={initial}
+        submitLabel="Save as a draft"
+        savingLabel="Saving your draft"
+        isSaving={create.isPending}
+        error={create.error}
+        onChange={remember}
+        onSubmit={(input) =>
+          create.mutate(input, {
+            onSuccess: (event) => {
+              clearSavedDraft(userId);
+              void navigate(`/organizer/events/${event.id}`);
+            },
+          })
+        }
+      />
+    </>
+  );
+}
 
 export function CreateEventPage() {
   usePageTitle("Create an event");
-  const navigate = useNavigate();
-  const create = useCreateEvent();
-  const [initial] = useState(emptyDraft);
+  const { user } = useSession();
 
   return (
     <OrganizerPageFrame backTo="/organizer" backLabel="My events">
@@ -21,18 +72,7 @@ export function CreateEventPage() {
           and publish it when it is ready.
         </p>
       </header>
-      <EventForm
-        initial={initial}
-        submitLabel="Save as a draft"
-        savingLabel="Saving your draft"
-        isSaving={create.isPending}
-        error={create.error}
-        onSubmit={(input) =>
-          create.mutate(input, {
-            onSuccess: (event) => void navigate(`/organizer/events/${event.id}`),
-          })
-        }
-      />
+      {user && <CreateEvent key={user.id} userId={user.id} />}
     </OrganizerPageFrame>
   );
 }
