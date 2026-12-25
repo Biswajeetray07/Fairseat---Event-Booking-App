@@ -61,6 +61,8 @@ export function useHoldSeats(eventId: string) {
       // The booking page can then show it without asking the server again
       queryClient.setQueryData(bookingQuery(booking.id).queryKey, booking);
     },
+    // Someone else may think it is still their turn, while the server knows better
+    onError: () => queryClient.invalidateQueries({ queryKey: ["waiting-room", eventId] }),
     // Also after an error, because the seats may be held even if the answer never arrived
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: LISTS });

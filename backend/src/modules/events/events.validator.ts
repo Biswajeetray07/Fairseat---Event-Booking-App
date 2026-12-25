@@ -104,6 +104,10 @@ export const setPosterSchema = z.object({
 
 export type SetPosterInput = z.infer<typeof setPosterSchema>;
 
+export const setWaitingRoomSchema = z.object({ enabled: z.boolean() });
+
+export type SetWaitingRoomInput = z.infer<typeof setWaitingRoomSchema>;
+
 export const listEventsQuerySchema = z.object({
   /** Words to find in the title, venue or city. */
   q: z.string().trim().max(100).optional(),

@@ -34,12 +34,13 @@ model User {
   createdAt       DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
 
-  sessions        Session[]
-  passwordResets  PasswordReset[]
-  events          Event[]
-  bookings        Booking[]
-  tickets         Ticket[]
-  idempotencyKeys IdempotencyKey[]
+  sessions           Session[]
+  passwordResets     PasswordReset[]
+  events             Event[]
+  bookings           Booking[]
+  tickets            Ticket[]
+  idempotencyKeys    IdempotencyKey[]
+  waitingRoomEntries WaitingRoomEntry[]
 
   @@map("users")
 }
@@ -133,18 +134,24 @@ model Event {
   status      EventStatus   @default(DRAFT)
   /// The most tickets one person can have for this event
   ticketLimit Int           @default(5)
+  /// Buyers wait in line and are let in a few at a time. Cannot change once sales are open.
+  waitingRoom Boolean       @default(false)
+  /// Belongs to the rush demo. Never listed, and only simulated buyers can join.
+  isDemo      Boolean       @default(false)
   /// The key of the poster in file storage. The image itself is not in the database.
   posterPath  String?
   createdAt   DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime      @updatedAt @db.Timestamptz(3)
 
-  organizer  User        @relation(fields: [organizerId], references: [id])
-  priceTiers PriceTier[]
-  seats      Seat[]
-  bookings   Booking[]
+  organizer          User               @relation(fields: [organizerId], references: [id])
+  priceTiers         PriceTier[]
+  seats              Seat[]
+  bookings           Booking[]
+  waitingRoomEntries WaitingRoomEntry[]
 
   @@index([organizerId])
   @@index([status, startsAt, id])
+  @@index([waitingRoom, salesOpenAt])
   // Finds a word anywhere in the text, by its groups of three letters. Needs pg_trgm, which
   // the event_search migration turns on.
   @@index([title(ops: raw("gin_trgm_ops")), venue(ops: raw("gin_trgm_ops")), city(ops: raw("gin_trgm_ops"))], type: Gin)
@@ -197,6 +204,70 @@ model Seat {
   @@index([tierId])
   @@index([currentBookingId])
   @@map("seats")
+}
+
+// ─── Waiting room ───
+
+enum WaitingRoomStatus {
+  WAITING
+  /// It is their turn, and they have to come in before expiresAt
+  INVITED
+  /// Can hold seats until expiresAt
+  INSIDE
+  /// Went away, or has paid
+  LEFT
+}
+
+/// One person in the waiting room of one event. Nothing updates the row when their time runs
+/// out: INVITED and INSIDE only count until expiresAt.
+model WaitingRoomEntry {
+  id        Int               @id @default(autoincrement())
+  eventId   String
+  userId    String
+  /// Starts again when someone joins again after their turn
+  joinedAt  DateTime          @default(now()) @db.Timestamptz(3)
+  status    WaitingRoomStatus @default(WAITING)
+  /// The place in line, starting at 1. Given out by the leading server once sales are open.
+  place     Int?
+  expiresAt DateTime?         @db.Timestamptz(3)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
+  @@unique([eventId, place])
+  @@index([eventId, status, place])
+  @@index([userId])
+  @@map("waiting_room_entries")
+}
+
+/// Says which server does a job that only one server should do at a time
+model Lease {
+  /// The job
+  name      String   @id
+  /// The server that has it
+  holder    String
+  /// Goes up with every new leader, so work by an earlier one can be refused
+  token     Int
+  /// Another server may take over after this
+  expiresAt DateTime @db.Timestamptz(3)
+
+  @@map("leases")
+}
+
+/// The latest run of the "Start the rush" demo. The table only ever has this one row.
+model DemoRun {
+  id         Int       @id @default(1)
+  /// A new one for every run, so a run that was replaced cannot write here any more
+  runId      String
+  /// Null until the event has been created
+  eventId    String?
+  startedAt  DateTime  @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  /// A DemoStats object
+  stats      Json
+
+  @@map("demo_runs")
 }
 
 // ─── Bookings ───

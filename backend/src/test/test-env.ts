@@ -43,6 +43,8 @@ export const testEnv = {
   FAKE_PAY_SECRET: "test-only-fake-pay-secret-0123456789abcdef",
   // Off by default. The rate limit tests switch it on for themselves.
   RATE_LIMIT_ENABLED: "false",
+  DEMO_ENABLED: "true",
+  DEMO_BUYERS: "130",
   MAIL_HOST: "localhost",
   MAIL_PORT: "1025",
   MAIL_SECURE: "false",

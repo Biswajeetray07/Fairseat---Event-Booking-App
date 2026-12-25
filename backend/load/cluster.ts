@@ -1,4 +1,6 @@
-import { exec, execSync } from "node:child_process";
+import { exec, execSync, spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 
@@ -15,6 +17,15 @@ function run(command: string): void {
 
 export function removeCluster(): void {
   run(`${COMPOSE} down --volumes`);
+}
+
+/** Git ignores this folder. */
+export const LOGS_FOLDER = "load/logs";
+
+/** Call this before removeCluster(), which deletes the logs together with the servers. */
+export function saveClusterLogs(): void {
+  mkdirSync(LOGS_FOLDER, { recursive: true });
+  run(`${COMPOSE} logs --no-color --timestamps > ${LOGS_FOLDER}/cluster.log`);
 }
 
 /** Starts everything that the API servers need, but no API server yet. */
@@ -38,6 +49,23 @@ export async function useServers(count: number, baseUrl: string): Promise<void> 
   throw new Error(`Nginx does not use ${count} servers`);
 }
 
+/** Runs a script from this folder inside Docker, next to Nginx, and passes on what it prints. */
+export function runPeople(script: string, onLine: (line: string) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(`${COMPOSE} run --rm --no-deps -T people node --import tsx ${script}`, {
+      shell: true,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    createInterface({ input: child.stdout }).on("line", onLine);
+    child.on("error", reject);
+    // Unlike "exit", this waits for the last line
+    child.on("close", (exitCode) => {
+      if (exitCode === 0) resolve();
+      else reject(new Error(`${script} ended with exit code ${exitCode}`));
+    });
+  });
+}
+
 /** Nginx says in a header which server answered. Returns 0 if any request failed. */
 async function findAnsweringServers(requestCount: number, baseUrl: string): Promise<number> {
   const servers = new Set<string | null>();
@@ -59,6 +87,22 @@ export async function prepareCrash(server: string): Promise<() => Promise<void>>
   return async () => {
     await execAsync(`docker kill ${id}`);
   };
+}
+
+/** A Docker container's name inside its own network is the start of its ID. */
+export type Container = string;
+
+export async function killContainer(container: Container): Promise<void> {
+  await execAsync(`docker kill ${container}`);
+}
+
+/** Freezes every process in it. Nothing in the server can notice that time has passed. */
+export async function pauseContainer(container: Container): Promise<void> {
+  await execAsync(`docker pause ${container}`);
+}
+
+export async function unpauseContainer(container: Container): Promise<void> {
+  await execAsync(`docker unpause ${container}`);
 }
 
 /** How many seconds of processor time these containers have used since they started. */

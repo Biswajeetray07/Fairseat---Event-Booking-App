@@ -31,6 +31,11 @@ export function publishEvent(id: string): Promise<OwnEventDetail> {
   return api(`${path(id)}/publish`, { method: "POST", auth: true });
 }
 
+/** Works until ticket sales open. */
+export function setWaitingRoom(id: string, enabled: boolean): Promise<OwnEventDetail> {
+  return api(`${path(id)}/waiting-room`, { method: "PUT", body: { enabled }, auth: true });
+}
+
 interface PosterUpload {
   /** A link that accepts this one file for a few minutes. */
   uploadUrl: string;

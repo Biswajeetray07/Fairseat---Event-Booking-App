@@ -14,6 +14,7 @@ import type { OwnEventDetail } from "./organizer.types";
 import { OrganizerPageFrame } from "./OrganizerPageFrame";
 import { OwnEventLoader } from "./OwnEventLoader";
 import { PosterEditor } from "./PosterEditor";
+import { WaitingRoomSwitch } from "./WaitingRoomSwitch";
 
 /** A draft's own actions: change it, or make it public after a second look. */
 function DraftActions({ event }: { event: OwnEventDetail }) {
@@ -102,6 +103,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
             </ButtonLink>
           </div>
           <EventSales eventId={event.id} />
+          <WaitingRoomSwitch event={event} />
           <PosterEditor event={event} />
         </>
       ) : (
@@ -128,6 +130,7 @@ function OwnEventView({ event }: { event: OwnEventDetail }) {
               ))}
             </ul>
           </section>
+          <WaitingRoomSwitch event={event} />
           <PosterEditor event={event} />
         </>
       )}

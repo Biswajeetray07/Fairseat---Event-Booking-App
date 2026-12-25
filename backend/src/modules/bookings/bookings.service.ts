@@ -11,6 +11,7 @@ import { eventsRepository } from "../events/events.repository.js";
 import { paymentsRepository } from "../payments/payments.repository.js";
 import { currentSeatStatus } from "../seats/seats.availability.js";
 import { seatUpdates } from "../seats/seats.updates.js";
+import { waitingRoomService } from "../waiting-room/waiting-room.service.js";
 import {
   HOLD_DURATION_MS,
   UNPAID_HOLD_LIMIT,
@@ -64,6 +65,7 @@ export class BookingsService {
     const event = await this.findSaleDetails(eventId);
     if (!event) throw new NotFoundError("Event not found");
     assertOnSale(event);
+    if (event.waitingRoom) await waitingRoomService.assertInside(userId, eventId);
 
     const request = { userId, eventId, seatIds, ticketLimit: event.ticketLimit };
     const { booking, changedSeatIds } = await this.turns.run(request, () =>

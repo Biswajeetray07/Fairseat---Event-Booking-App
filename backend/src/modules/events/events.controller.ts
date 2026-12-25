@@ -8,7 +8,12 @@ import type {
   PosterUploadDTO,
 } from "./events.dto.js";
 import { eventsService } from "./events.service.js";
-import type { ListEventsQuery, PosterUploadInput, SetPosterInput } from "./events.validator.js";
+import type {
+  ListEventsQuery,
+  PosterUploadInput,
+  SetPosterInput,
+  SetWaitingRoomInput,
+} from "./events.validator.js";
 
 type EventRequest = Request<{ id: string }>;
 
@@ -51,6 +56,13 @@ export class EventsController {
   /** PATCH /api/organizer/events/:id */
   update = async (req: EventRequest, res: Response): Promise<void> => {
     const event = await eventsService.update(req.params.id, currentUser(req).id, req.body);
+    sendSuccess<EventDetailDTO>(res, event);
+  };
+
+  /** PUT /api/organizer/events/:id/waiting-room */
+  setWaitingRoom = async (req: EventRequest, res: Response): Promise<void> => {
+    const { enabled } = req.body as SetWaitingRoomInput;
+    const event = await eventsService.setWaitingRoom(req.params.id, currentUser(req).id, enabled);
     sendSuccess<EventDetailDTO>(res, event);
   };
 

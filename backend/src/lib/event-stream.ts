@@ -15,7 +15,7 @@ const openStreams = new Set<Response>();
 
 new Gauge({
   name: "event_streams_open",
-  help: "Browsers that are watching a live seat map",
+  help: "Browsers that are watching a live seat map or a waiting room",
   registers: [registry],
   collect() {
     this.set(openStreams.size);

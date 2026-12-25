@@ -10,6 +10,7 @@ const EVENTS: NavigationLink = { to: "/events", label: "Events", isPage: true };
 /** Visitors get the links that explain FairSeat. */
 const GUEST_NAVIGATION: NavigationLink[] = [
   EVENTS,
+  { to: "/demo", label: "Live demo", isPage: true },
   { to: "/#how-it-works", label: "How it works", isPage: false },
   { to: "/#faq", label: "FAQ", isPage: false },
 ];

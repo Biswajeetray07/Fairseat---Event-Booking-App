@@ -10,6 +10,7 @@ import { requestMetrics } from "./middleware/request-metrics.js";
 import { serveWebApp } from "./middleware/web-app.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { bookingsRouter, holdsRouter } from "./modules/bookings/bookings.routes.js";
+import { demoRouter } from "./modules/demo/demo.routes.js";
 import { eventsRouter, organizerEventsRouter } from "./modules/events/events.routes.js";
 import { healthRouter } from "./modules/health/health.routes.js";
 import { metricsRouter } from "./modules/metrics/metrics.routes.js";
@@ -17,6 +18,7 @@ import { paymentsRouter, webhooksRouter } from "./modules/payments/payments.rout
 import { seatsRouter } from "./modules/seats/seats.routes.js";
 import { ticketsRouter } from "./modules/tickets/tickets.routes.js";
 import { userRouter } from "./modules/user/user.routes.js";
+import { waitingRoomRouter } from "./modules/waiting-room/waiting-room.routes.js";
 
 const app = express();
 
@@ -39,10 +41,11 @@ app.use("/healthz", healthRouter);
 if (env.NODE_ENV !== "production") app.use("/metrics", metricsRouter);
 app.use("/api/auth", authRouter);
 app.use("/api/users", userRouter);
-app.use("/api/events", eventsRouter, seatsRouter, holdsRouter);
+app.use("/api/events", eventsRouter, seatsRouter, holdsRouter, waitingRoomRouter);
 app.use("/api/organizer/events", organizerEventsRouter);
 app.use("/api/bookings", bookingsRouter, paymentsRouter);
 app.use("/api/tickets", ticketsRouter);
+if (env.DEMO_ENABLED) app.use("/api/demo", demoRouter);
 
 // ─── The web app, if it runs at the same address ───
 if (env.SERVE_WEB_APP) app.use(serveWebApp());

@@ -1,3 +1,4 @@
+import { waitingRoomOpensAt } from "../waiting-room/waiting-room.schedule.js";
 import { posterUrl } from "./events.poster.js";
 import type { EventDetailRecord, EventSummaryRecord, TierSales } from "./events.repository.js";
 
@@ -20,6 +21,8 @@ export interface EventSummaryDTO {
 export interface EventDetailDTO extends EventSummaryDTO {
   description: string;
   ticketLimit: number;
+  /** Null if buyers do not have to wait in line. */
+  waitingRoom: { opensAt: Date } | null;
   seatCount: number;
   priceTiers: { id: string; name: string; price: number; currency: string }[];
 }
@@ -62,6 +65,7 @@ export function toEventDetailDTO(event: EventDetailRecord): EventDetailDTO {
     ...toEventSummaryDTO(event),
     description: event.description,
     ticketLimit: event.ticketLimit,
+    waitingRoom: event.waitingRoom ? { opensAt: waitingRoomOpensAt(event.salesOpenAt) } : null,
     seatCount: event._count.seats,
     priceTiers: event.priceTiers,
   };

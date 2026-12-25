@@ -46,6 +46,10 @@ const envSchema = z
 
     RATE_LIMIT_ENABLED: flag.default(true),
 
+    /** The public "Start the rush" page. Every run writes a few thousand rows. */
+    DEMO_ENABLED: flag.default(true),
+    DEMO_BUYERS: z.coerce.number().int().min(130).max(2000).default(300),
+
     /** Who takes the payments: our own test server, or Stripe's sandbox. */
     PAYMENT_PROVIDER: z.enum(["fake-pay", "stripe"]).default("fake-pay"),
     STRIPE_SECRET_KEY: z

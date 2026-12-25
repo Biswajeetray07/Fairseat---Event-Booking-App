@@ -6,6 +6,7 @@ import {
   fetchOwnEvents,
   publishEvent,
   removePoster,
+  setWaitingRoom,
   updateEvent,
   uploadPoster,
 } from "./organizer.api";
@@ -70,6 +71,14 @@ export function usePublishEvent(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => publishEvent(id),
+    onSuccess: (event) => rememberPublicChange(queryClient, event),
+  });
+}
+
+export function useSetWaitingRoom(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => setWaitingRoom(id, enabled),
     onSuccess: (event) => rememberPublicChange(queryClient, event),
   });
 }

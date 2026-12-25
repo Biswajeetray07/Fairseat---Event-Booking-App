@@ -13,6 +13,7 @@ import { paymentProvider } from "../../service/payment/payment.service.js";
 import { bookingsRepository, type LockedSeat } from "../bookings/bookings.repository.js";
 import { seatUpdates } from "../seats/seats.updates.js";
 import { ticketsRepository } from "../tickets/tickets.repository.js";
+import { waitingRoomRepository } from "../waiting-room/waiting-room.repository.js";
 import { idempotencyRepository, type KeyedRequest } from "./idempotency.repository.js";
 import { CHECKOUT_LIFETIME_MS, MIN_TIME_LEFT_MS } from "./payments.constants.js";
 import { toPaymentDTO, type PaymentDTO } from "./payments.dto.js";
@@ -179,6 +180,7 @@ export class PaymentsService {
     if (reason === null) {
       await bookingsRepository.confirm(tx, booking.id);
       await ticketsRepository.createForBooking(tx, booking.id, booking.userId);
+      await waitingRoomRepository.leaveAfterPaying(tx, booking.eventId, booking.userId);
       return booking;
     }
 

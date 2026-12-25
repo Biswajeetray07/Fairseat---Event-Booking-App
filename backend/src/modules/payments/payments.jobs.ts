@@ -1,4 +1,5 @@
 import { logger } from "../../lib/logger.js";
+import { repeat } from "../../lib/repeat.js";
 import { paymentProvider } from "../../service/payment/payment.service.js";
 import { JOB_BATCH_SIZE } from "./payments.constants.js";
 import { paymentsRepository, type OpenPayment } from "./payments.repository.js";
@@ -52,23 +53,8 @@ async function checkPayment({ id, providerPaymentId, isTooLate }: OpenPayment): 
 
 /** Runs both jobs now and then every 10 seconds. Returns a function that stops them. */
 export function startPaymentJobs(): () => void {
-  let timer: NodeJS.Timeout | undefined;
-  let stopped = false;
-
-  async function run(): Promise<void> {
-    try {
-      await sendDueRefunds();
-      await checkOpenPayments();
-    } catch (err) {
-      logger.error({ err }, "The payment jobs could not run");
-    }
-    // Starts the wait only now, so a slow run never overlaps with the next one
-    if (!stopped) timer = setTimeout(() => void run(), INTERVAL_MS);
-  }
-
-  void run();
-  return () => {
-    stopped = true;
-    clearTimeout(timer);
-  };
+  return repeat("payments", INTERVAL_MS, async () => {
+    await sendDueRefunds();
+    await checkOpenPayments();
+  });
 }

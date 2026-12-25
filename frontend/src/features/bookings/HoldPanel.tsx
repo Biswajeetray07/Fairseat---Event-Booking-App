@@ -31,6 +31,8 @@ interface HoldPanelProps {
   problem?: HoldProblem;
   /** Set when the visitor is already holding seats for this event. */
   activeHold?: { bookingId: string; seatCount: number };
+  /** For example "8:12". Only for events with a waiting room. */
+  timeToPick?: string;
   button: HoldButton;
   onRemove: (id: number) => void;
 }
@@ -43,6 +45,7 @@ export function HoldPanel({
   notice,
   problem,
   activeHold,
+  timeToPick,
   button,
   onRemove,
 }: HoldPanelProps) {
@@ -52,9 +55,16 @@ export function HoldPanel({
       aria-labelledby="hold-panel-title"
       className="flex scroll-mt-24 flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6 lg:sticky lg:top-24"
     >
-      <h2 id="hold-panel-title" className="heading-6">
-        Your seats
-      </h2>
+      <div className="flex items-baseline justify-between gap-4">
+        <h2 id="hold-panel-title" className="heading-6">
+          Your seats
+        </h2>
+        {timeToPick && (
+          <p className="caption-2 text-ink-secondary">
+            <span className="body-4 text-ink tabular-nums">{timeToPick}</span> left to pick
+          </p>
+        )}
+      </div>
 
       {activeHold ? (
         <FormMessage tone="info">

@@ -32,6 +32,7 @@
     "load:one-seat": "k6 run load/one-seat.js",
     "load:local": "tsx --env-file=load/local.env load/run-local.ts",
     "load:cluster": "tsx --env-file=load/cluster.env load/measure-cluster.ts",
+    "load:waiting-room": "tsx --env-file=load/cluster.env load/measure-waiting-room.ts",
     "load:steps": "tsx --env-file=load/local.env load/measure-steps.ts",
     "load:seat-maps": "tsx --env-file=load/local.env load/measure-seat-maps.ts",
     "load:compare": "tsx --env-file=load/local.env load/compare-locking.ts",

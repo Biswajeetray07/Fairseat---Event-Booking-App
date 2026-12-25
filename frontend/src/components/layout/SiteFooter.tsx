@@ -4,6 +4,7 @@ import { Logo } from "./Logo";
 
 const FOOTER_LINKS = [
   { to: "/events", label: "Events" },
+  { to: "/demo", label: "Live demo" },
   { to: "/privacy", label: "Privacy" },
   { to: "/terms", label: "Terms" },
 ];

@@ -1,0 +1,73 @@
+import { formatNumber } from "../../lib/format";
+import type { Demo, DemoRun } from "./demo.types";
+
+function Figure({ label, value, note }: { label: string; value: string; note: string }) {
+  return (
+    <div className="flex flex-col gap-1 rounded-2xl border border-line bg-surface p-4">
+      <dt className="caption-2 text-ink-secondary">{label}</dt>
+      <dd className="heading-5 tabular-nums">{value}</dd>
+      <dd className="caption-5 text-ink-tertiary tabular-nums">{note}</dd>
+    </div>
+  );
+}
+
+/** What the server has counted in this run so far. */
+export function DemoNumbers({ demo, run }: { demo: Demo; run: DemoRun }) {
+  const { stats } = run;
+  const isChecked = stats.doubleBookings !== null;
+
+  return (
+    <section aria-labelledby="demo-numbers-title" className="flex flex-col gap-4">
+      <h2 id="demo-numbers-title" className="heading-6">
+        What is happening
+      </h2>
+      <dl className="grid grid-cols-2 gap-2">
+        <Figure
+          label="In the waiting room"
+          value={formatNumber(stats.joined)}
+          note={`of ${formatNumber(demo.buyers + demo.bots)} who want in`}
+        />
+        <Figure
+          label="Let in so far"
+          value={formatNumber(stats.letIn)}
+          note="in the order of a random draw"
+        />
+        <Figure
+          label="Seats sold"
+          value={formatNumber(stats.seatsSold)}
+          note={`of ${formatNumber(demo.seats)}, ${formatNumber(stats.seatsGivenBack)} given back`}
+        />
+        <Figure
+          label="Seat already taken"
+          value={formatNumber(stats.seatTaken)}
+          note="times someone else was faster"
+        />
+        <Figure
+          label="Bots turned away"
+          value={formatNumber(stats.botRefused)}
+          note={
+            stats.botPlaces === null
+              ? `${formatNumber(stats.botRequests)} requests from ${formatNumber(demo.bots)} bots`
+              : `${formatNumber(stats.botRequests)} requests gave ${formatNumber(demo.bots)} bots ${formatNumber(stats.botPlaces)} places`
+          }
+        />
+        <Figure
+          label="Time to hold a seat"
+          value={stats.holdP95Ms === null ? "Not yet" : `${formatNumber(stats.holdP95Ms)} ms`}
+          note="or less, for 95% of the holds"
+        />
+      </dl>
+      <div className="flex flex-col gap-2 rounded-2xl bg-surface-inverted p-6">
+        <h3 className="caption-1 text-ink-inverted-secondary">Seats sold twice</h3>
+        <p className="heading-3 text-ink-inverted tabular-nums">
+          {stats.doubleBookings === null ? "Counting" : formatNumber(stats.doubleBookings)}
+        </p>
+        <p className="body-6 text-ink-inverted-secondary">
+          {isChecked
+            ? "Counted in the database after the last sale."
+            : "We count them in the database when the rush is over."}
+        </p>
+      </div>
+    </section>
+  );
+}

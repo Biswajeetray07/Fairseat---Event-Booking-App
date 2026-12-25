@@ -2,9 +2,9 @@
 
 This is the starting point for anyone, human or AI, joining the project. It says what we are building, why, which decisions are settled, and what "done" means at each stage.
 
-- **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done except for the CDN: search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash).
+- **Status on 2026-12-25:** stage 1 is built and measured, with a web app on top. The results are in the [backend README](backend/README.md#load-tests). Stage 2 is done except for the CDN: search is [measured with 1 million events](backend/README.md#searching-1-million-events), and the Redis cache is [measured with many visitors at once](backend/README.md#many-people-browsing-at-once). Stage 3 is done: booking keeps working when [one of three servers is killed during a rush](backend/README.md#one-server-three-servers-and-a-crash). Stage 4 is done: the waiting room keeps its order when [its leader is killed and the next one is frozen](backend/README.md#a-sale-with-a-waiting-room-and-two-attacks-on-its-leader).
 - **Name:** "FairSeat" is a placeholder.
-- **Next step:** stage 4, the sale-day rush. The CDN for posters waits until hosting.
+- **Next step:** stage 5. Hosting comes after it, and the CDN for posters waits until then.
 
 Sections 1 to 5 and section 10 are agreed. Sections 6 to 9 are a proposed technical design: follow them by default, but improve them if there is a good reason. Section 12 lists what is still open.
 
@@ -53,7 +53,7 @@ FairSeat is a web app for buying numbered seats at high-demand live events: conc
 
 - A "Start the rush" button: about 1,000 simulated buyers and some bots compete for 100 seats while visitors watch the seat map and live counters (bookings, rejections, response time, double bookings).
 - It needs no account, uses its own demo event and fake payments, and has a cooldown so visitors cannot overload the server.
-- The full 1,000-buyer version runs locally. A hosted version uses fewer simulated buyers, or replays a recorded run that is clearly labelled as a recording. Choose when hosting is decided.
+- `DEMO_BUYERS` sets how many buyers are simulated: 300 by default, up to 2,000 on a laptop, and 150 on the free server. The big measured tests stay in the load tests.
 
 ## 3. Not building
 
@@ -144,7 +144,7 @@ Browser ──▶ CDN (posters, static files)
    ├──▶ API 1 ─┐
    ├──▶ API 2 ─┼──▶ PgBouncer ──▶ PostgreSQL (source of truth)
    └──▶ API 3 ─┤
-               ├──▶ Redis (cache, rate limits, waiting room, pub/sub, job queue)
+               ├──▶ Redis (cache, rate limits, pub/sub, job queue)
                └──▶ Object storage (posters, ticket PDFs)
 
  Worker (BullMQ) ──▶ emails, PDFs, refunds, waitlist offers, cleanup
@@ -195,10 +195,16 @@ Expired holds are reclaimed by the next buyer in this same step. Check expiry wi
 
 ### Waiting room
 
-1. Each account has one place per event. Everyone who joins before the sale gets a random position when it opens. Later arrivals go behind them in order of arrival.
-2. One server, chosen by leader election, admits people at a controlled rate. Each new leader gets a higher number (a fencing token), and admissions carrying an older number are rejected. This stops a paused server from waking up and acting as a second leader.
-3. An admitted user receives a short-lived signed pass. The hold endpoint requires it.
-4. Users see their position live through SSE.
+The line is kept in PostgreSQL, so nobody loses their place if Redis restarts.
+
+1. The waiting room opens an hour before the sale. Each account has one place per event. Everyone who joins before the sale gets a random position when it opens. Later arrivals go behind them in order of arrival.
+2. One server, chosen by leader election, admits people as places inside become free. Each new leader gets a higher number (a fencing token), and admissions carrying an older number are rejected. This stops a paused server from waking up and acting as a second leader. Database locks alone would also be safe, so say that the leader mainly saves work.
+3. At most 200 people are inside, and never more than there are free seats. A place becomes free when its owner holds seats, leaves, or runs out of time.
+4. An admitted user has 2 minutes to enter and then 10 minutes to choose seats. The hold endpoint only accepts people who are inside. Whoever misses their turn can join again at the back.
+5. Users see their position live through SSE.
+6. While every remaining seat is only held, people are told that some may come back. They are told that the event is sold out once every seat is paid for.
+
+The numbers 200, 2 and 10 are starting guesses. Measure them, then change them if needed.
 
 This stops people gaining from speed or repeated requests. It does not stop someone with many accounts, so say so honestly. Email verification and rate limits only make that harder.
 
@@ -237,6 +243,9 @@ Money is stored as whole numbers in the smallest unit (paise or cents), and time
 | `events` | organizer, title, category, venue, city, starts at, sales open at, status, poster path, ticket limit, waiting room on/off |
 | `price_tiers` | event, name, price, currency |
 | `seats` | event, section, row, number, tier, status (`AVAILABLE`, `HELD`, `SOLD`), current booking, hold expiry, version |
+| `waiting_room_entries` | event, user, joined at, status (`WAITING`, `INVITED`, `INSIDE`, `LEFT`), place in line, expires at |
+| `leases` | job, the server that leads it, token, expires at |
+| `demo_runs` | one row for the latest run of the rush demo: event, started at, finished at, numbers |
 | `bookings` | user, event, status (`PENDING`, `CONFIRMED`, `EXPIRED`, `CANCELLED`), total, expiry |
 | `booking_seats` | booking, seat, price, active |
 | `payments` | booking, provider, provider payment ID, status, amount |

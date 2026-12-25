@@ -10,7 +10,7 @@ import { useNow } from "../../hooks/useNow";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
-import { formatList, formatMoney } from "../../lib/format";
+import { formatCountdown, formatList, formatMoney } from "../../lib/format";
 import { useSession } from "../auth/auth.hooks";
 import { isActiveHold } from "../bookings/booking-status";
 import { useBookings, useHoldSeats } from "../bookings/bookings.hooks";
@@ -22,6 +22,9 @@ import { seatName } from "../seats/seat-layout";
 import { SeatMap } from "../seats/SeatMap";
 import { SeatMapSkeleton } from "../seats/SeatMapSkeleton";
 import { useSeatPicker } from "../seats/useSeatPicker";
+import { statusAt } from "../waiting-room/turn";
+import { useWaitingRoom } from "../waiting-room/waiting-room.hooks";
+import { WaitingRoomNotice } from "../waiting-room/WaitingRoomNotice";
 import { EventDetails, type SaleState } from "./EventDetails";
 import type { EventDetail } from "./events.types";
 import { useEvent } from "./useEvent";
@@ -114,7 +117,14 @@ function EventContent({ event }: { event: EventDetail }) {
 
   // ─── Holding them ───
   const sale = saleStateAt(event, serverNow);
-  const canPick = sale === "open" && !activeHold;
+  const hasLine = event.waitingRoom !== null && sale !== "closed";
+  const room = useWaitingRoom(event.id, { enabled: hasLine && user !== null }).data;
+  const turnEndsAt =
+    room && statusAt(room, serverNow) === "INSIDE" && room.expiresAt
+      ? Date.parse(room.expiresAt)
+      : null;
+  const hasToWait = hasLine && turnEndsAt === null;
+  const canPick = sale === "open" && !activeHold && !hasToWait;
 
   function holdSeats(): void {
     if (!user) {
@@ -147,7 +157,7 @@ function EventContent({ event }: { event: EventDetail }) {
     isDisabled: pickedSeats.length === 0 || !canPick || isHolding || isSessionLoading,
     onClick: holdSeats,
   };
-  const showMobileBar = pickedSeats.length > 0 && !activeHold;
+  const showMobileBar = pickedSeats.length > 0 && !activeHold && !hasToWait;
 
   return (
     <Container className={cn("flex flex-col gap-10 pt-16", showMobileBar && "pb-20 lg:pb-0")}>
@@ -185,18 +195,32 @@ function EventContent({ event }: { event: EventDetail }) {
         </div>
 
         <div className="lg:col-span-4">
-          <HoldPanel
-            seats={pickedSeats}
-            totalLabel={totalLabel}
-            ticketLimit={event.ticketLimit}
-            notice={notice}
-            problem={hold.isError ? describeHoldProblem(hold.error) : undefined}
-            activeHold={
-              activeHold && { bookingId: activeHold.id, seatCount: activeHold.seats.length }
-            }
-            button={button}
-            onRemove={toggleSeat}
-          />
+          {event.waitingRoom && hasToWait && !activeHold && !isHolding ? (
+            <WaitingRoomNotice
+              eventId={event.id}
+              opensAt={event.waitingRoom.opensAt}
+              room={room}
+              serverNow={serverNow}
+            />
+          ) : (
+            <HoldPanel
+              seats={pickedSeats}
+              totalLabel={totalLabel}
+              ticketLimit={event.ticketLimit}
+              notice={notice}
+              problem={hold.isError ? describeHoldProblem(hold.error) : undefined}
+              activeHold={
+                activeHold && { bookingId: activeHold.id, seatCount: activeHold.seats.length }
+              }
+              timeToPick={
+                hasLine && turnEndsAt !== null && !activeHold
+                  ? formatCountdown(turnEndsAt - serverNow)
+                  : undefined
+              }
+              button={button}
+              onRemove={toggleSeat}
+            />
+          )}
         </div>
       </div>
 

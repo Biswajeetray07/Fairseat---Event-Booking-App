@@ -1,3 +1,4 @@
+import { ButtonLink } from "../../../components/ui/ButtonLink";
 import { Container } from "../../../components/ui/Container";
 import { Reveal } from "../../../components/ui/Reveal";
 
@@ -33,6 +34,12 @@ export function Proof() {
                 failed.
               </p>
             </article>
+          </div>
+
+          <div className="flex">
+            <ButtonLink to="/demo" variant="secondary">
+              Watch a sale sell out live
+            </ButtonLink>
           </div>
         </Reveal>
       </Container>

@@ -56,6 +56,10 @@ services:
       - key: STRIPE_WEBHOOK_SECRET
         sync: false
 
+      # The free server is small, so its rush demo has fewer buyers
+      - key: DEMO_BUYERS
+        value: '150'
+
       # There is no file storage online yet
       - key: POSTERS_ENABLED
         value: 'false'

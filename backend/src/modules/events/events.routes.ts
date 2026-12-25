@@ -9,6 +9,7 @@ import {
   listEventsQuerySchema,
   posterUploadSchema,
   setPosterSchema,
+  setWaitingRoomSchema,
   updateEventSchema,
 } from "./events.validator.js";
 
@@ -44,6 +45,12 @@ organizerEventsRouter.patch(
   eventsController.update,
 );
 organizerEventsRouter.post("/:id/publish", eventsController.publish);
+organizerEventsRouter.put(
+  "/:id/waiting-room",
+  saveEventLimit,
+  validate(setWaitingRoomSchema),
+  eventsController.setWaitingRoom,
+);
 organizerEventsRouter.post(
   "/:id/poster/upload",
   posterUploadLimit,

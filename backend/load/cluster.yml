@@ -12,6 +12,8 @@ x-api: &api
     TRUST_PROXY: 1
     DATABASE_URL: postgresql://postgres:local-only@pgbouncer:6432/fairseat
     REDIS_URL: redis://redis:6379
+    # "npm run load:waiting-room" turns it off, because all its people share one address
+    RATE_LIMIT_ENABLED: ${RATE_LIMIT_ENABLED:-true}
   healthcheck:
     test:
       [
@@ -38,6 +40,18 @@ services:
   api-1: *api
   api-2: *api
   api-3: *api
+
+  # Runs scripts that need many connections. Only started by "npm run load:waiting-room".
+  people:
+    image: fairseat-api:local
+    pull_policy: never
+    profiles: [people]
+    env_file: ./cluster.env
+    environment:
+      DATABASE_URL: postgresql://postgres:local-only@pgbouncer:6432/fairseat
+      BASE_URL: http://nginx
+    volumes:
+      - .:/app/load:ro
 
   # The same settings as in "npm run cluster:up"
   nginx:

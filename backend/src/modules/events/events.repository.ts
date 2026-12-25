@@ -25,6 +25,7 @@ const EVENT_DETAIL = {
   ...EVENT_SUMMARY,
   description: true,
   ticketLimit: true,
+  waitingRoom: true,
   _count: { select: { seats: true } },
 } satisfies Prisma.EventSelect;
 
@@ -92,6 +93,7 @@ export class EventsRepository {
       db.event.findMany({
         where: {
           status: "PUBLISHED",
+          isDemo: false,
           // Starting at the cursor's date lets the index skip every earlier event. Prisma's own
           // "cursor" option reads them all first.
           startsAt: { gt: new Date(), gte: cursor?.startsAt, lt: before },
@@ -111,14 +113,23 @@ export class EventsRepository {
   }
 
   async findPublishedById(id: string): Promise<EventDetailRecord | null> {
-    return prisma.event.findFirst({ where: { id, status: "PUBLISHED" }, select: EVENT_DETAIL });
+    return prisma.event.findFirst({
+      where: { id, status: "PUBLISHED", isDemo: false },
+      select: EVENT_DETAIL,
+    });
   }
 
-  /** Only what a booking has to check. */
+  /** Only what a booking or the waiting room has to check. */
   async findSaleDetails(id: string) {
     return prisma.event.findFirst({
       where: { id, status: "PUBLISHED" },
-      select: { startsAt: true, salesOpenAt: true, ticketLimit: true },
+      select: {
+        startsAt: true,
+        salesOpenAt: true,
+        ticketLimit: true,
+        waitingRoom: true,
+        isDemo: true,
+      },
     });
   }
 
@@ -197,6 +208,22 @@ export class EventsRepository {
       }
       return tx.event.findUniqueOrThrow({ where: { id }, select: EVENT_DETAIL });
     }, TRANSACTION_LIMITS);
+  }
+
+  /**
+   * Returns false if the event is published and its sales are open. Checked in the same step as
+   * the change, so sales cannot open in between.
+   */
+  async setWaitingRoom(id: string, organizerId: string, waitingRoom: boolean): Promise<boolean> {
+    const { count } = await prisma.event.updateMany({
+      where: {
+        id,
+        organizerId,
+        OR: [{ status: "DRAFT" }, { salesOpenAt: { gt: new Date() } }],
+      },
+      data: { waitingRoom },
+    });
+    return count === 1;
   }
 
   /** Null removes the poster. */

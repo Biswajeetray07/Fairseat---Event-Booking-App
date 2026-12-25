@@ -135,6 +135,7 @@ Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The 
 | `POST /api/organizer/events` | Organizer | Creates a draft with all its seats |
 | `PATCH /api/organizer/events/:id` | Organizer | Changes a draft. A new `layout` replaces every seat. |
 | `POST /api/organizer/events/:id/publish` | Organizer | Makes the event public. It cannot be changed afterwards. |
+| `PUT /api/organizer/events/:id/waiting-room` | Organizer | Turns the waiting room on or off: `{ "enabled": true }`. Refused with `SALE_STARTED` (409) once the sale of a published event is open. |
 | `POST /api/organizer/events/:id/poster/upload` | Organizer | Returns a link for uploading a poster: `{ "contentType": "image/jpeg", "size": 240000 }`, with the size in bytes |
 | `PUT /api/organizer/events/:id/poster` | Organizer | Checks the uploaded file and makes it the poster: `{ "key": "..." }` |
 | `DELETE /api/organizer/events/:id/poster` | Organizer | Removes the poster |
@@ -190,6 +191,54 @@ The event only stores the file's key. `posterUrl` in the answers is `STORAGE_PUB
 | `POSTER_INVALID` | 422 | The file is not an image of the type that was promised |
 | `STORAGE_UNAVAILABLE` | 503 | File storage is not answering. Safe to try again. |
 
+## Waiting room endpoints
+
+For events that sell out fast. Only people who have been let in can hold seats.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `POST /api/events/:id/waiting-room` | Signed in | Joins the waiting room. Joining again changes nothing. |
+| `GET /api/events/:id/waiting-room` | Signed in | Your status, your place in line and how many people are ahead of you |
+| `POST /api/events/:id/waiting-room/enter` | Signed in | Comes in once it is your turn. You then have 10 minutes to hold seats. |
+| `DELETE /api/events/:id/waiting-room` | Signed in | Gives up your place |
+| `GET /api/events/:id/waiting-room/stream` | Anyone | Says when the line moves, as server-sent events |
+
+| Error code | Status | Meaning |
+|---|---|---|
+| `NO_WAITING_ROOM` | 409 | The organizer has not turned it on for this event |
+| `NOT_YOUR_TURN` | 403 | Coming in or holding seats without being let in, or after the time has run out |
+| `WAITING_ROOM_NOT_OPEN` | 403 | It opens an hour before ticket sales. `details` has the time. |
+| `SALE_CLOSED` | 403 | The event has already started |
+| `DEMO_ONLY` | 403 | The event belongs to the rush demo |
+
+A unique index allows one entry per person and event, so sending many requests does not help. Joining only adds a row, which keeps it cheap when many people arrive at once.
+
+### How people are let in
+
+One API server leads, and does this every second for each event that is on sale:
+
+1. **Give out places.** Everyone who joined before the sale gets a random place, all in one step. Later arrivals go behind them, first come first served.
+2. **Let the next people in.** At most 200 people pick seats at the same time, and never more than there are free seats. Someone who holds seats is no longer picking, so the next person can come in.
+
+Whoever is let in has 2 minutes to come in, and then 10 minutes to hold seats. After that, or after paying, their turn is over and they can only join again at the back. Nothing has to run at that moment: a turn simply stops counting when its time is up. The numbers are in `waiting-room.constants.ts`. They are first guesses and have not been measured yet.
+
+### Live news
+
+`/waiting-room/stream` sends the same small message to everyone when something changes: `{ nextPlace, lastPlace, seats }`. It says nothing about any person.
+
+- A browser works out from `nextPlace` how many people are ahead. It only asks for its own status when its place or its turn may have come, after a random wait of up to 2.5 seconds, so everyone does not ask in the same moment. If the stream breaks, it asks every 30 seconds.
+- While someone is watching, each server reads the line once a second, however many people are waiting. Every server does this for itself, so no messages between servers are needed.
+- `seats` is `ALL_HELD` while unpaid seats can still come back, and `SOLD_OUT` only when every seat is paid for.
+
+### How the leader is chosen
+
+The `leases` table has a row that says which server leads and until when (`src/lib/lease.ts`).
+
+- The leader extends it every second. If it crashes, another server takes over within about 6 seconds. After a normal shutdown it takes about a second.
+- **A server can freeze and wake up later, still believing that it leads.** Every new leader gets a higher number. Each change to the line checks that number in the same SQL statement, so the old leader's changes are refused.
+- PostgreSQL's own locks for a session would not work here, because PgBouncer gives each transaction a different connection.
+- Several servers without a leader could be made safe with row locks as well. The leader saves them from all doing the same work.
+
 ## Booking endpoints
 
 | Method and path | Who | What it does |
@@ -221,6 +270,20 @@ The event only stores the file's key. `posterUrl` in the answers is `STORAGE_PUB
 | `PAYMENT_UNAVAILABLE` | 503 | The payment provider is not answering. Safe to try again. |
 | `BUSY` | 503 | The database is overloaded. Safe to try again. |
 
+## Rush demo endpoints
+
+The page `/demo` in the web app shows a sale selling out in about a minute, without an account. `DEMO_ENABLED=false` turns it off.
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `POST /api/demo/rush` | Anyone | Starts a run, or returns the one that is already going on. `DEMO_COOLDOWN` (429) until 3 minutes after the last start. |
+| `GET /api/demo/rush` | Anyone | The latest run and its numbers |
+
+- **What is real:** the waiting room, its leader, the seat locks, the bookings, the tickets and the live seat map. It is the same code that real buyers use.
+- **What is simulated:** the buyers (`DEMO_BUYERS`) and 20 bots run inside the API server, so nothing goes over the network. Payments skip the payment provider. They do only a few things at a time, which leaves database connections for real visitors. This is a demonstration and not a load test.
+- **One run at a time,** on all servers together. Starting is a single SQL statement on a single row, so many clicks at once start only one.
+- The event is hidden from the lists and only simulated people can join it, because the next run deletes it.
+
 ### Live seat map
 
 `/seats/stream` uses server-sent events, which a browser reads with `EventSource`. It sends two kinds of messages:
@@ -248,9 +311,13 @@ Signing in, signing up, and everything that sends or checks an emailed code are 
 |---|---|---|
 | Searching for words | 120 a minute | address |
 | Opening a seat map | 300 a minute | address |
+| Joining a waiting room | 30 a minute | person |
+| Watching a waiting room | 300 a minute | address |
+| Starting the rush demo | 20 a minute | address |
+| Watching the numbers of the rush demo | 1,200 a minute | address |
 | Holding seats | 30 a minute | person |
 | Starting a payment | 30 a minute | person |
-| Creating or changing an event | 60 an hour | person |
+| Creating or changing an event, or its waiting room | 60 an hour | person |
 | Uploading a poster | 30 an hour | person |
 
 Many people can share one address, for example on a campus. That is why buying is counted per person, and why the limit for the seat map is high.
@@ -329,6 +396,20 @@ npm run load:cluster          # 1,000 buyers. Use "-- 200" for a quick try.
 
 It starts its own temporary Nginx, API servers, Redis, PgBouncer and Postgres in Docker. Stop `cluster:up` first, so they do not compete for memory. A buyer who gets an error asks again, as the web app does.
 
+To play a whole sale with a waiting room on three servers, which needs only Docker:
+
+```sh
+npm run load:waiting-room     # 1,000 people, 100 seats. Use "-- 500" for a quick try.
+```
+
+The people run in Docker too, because connections from Windows were cut once about 1,000 were open. Everyone joins at once and then behaves like the web app: they watch the line, come in when it is their turn, and hold a seat. Meanwhile:
+
+- A bot sends 300 requests for a place and 100 for a seat before its turn.
+- The leading server is killed. The one that takes over is frozen for 9 seconds and then woken up.
+- The database is checked about ten times a second: nobody is let in out of order, and never more people are picking than there are free seats.
+
+The logs of all the servers are saved in `load/logs`. The rate limits are off in this test, because everyone has the same address. A frozen server rarely wakes up exactly between two steps of letting people in, so that case has its own test in `waiting-room.turns.integration.test.ts`.
+
 To see which step of a refused booking uses the most processor time in the API:
 
 ```sh
@@ -399,6 +480,33 @@ The invariant check found no problems after any round.
 - **A cold server struggles.** In the warm-up round with one server, which had just started, 16 buyers first got a 504, because Nginx could not connect to it within 2 seconds. They got an answer when they asked again. It did not happen in any other round with 1,000 buyers.
 
 These times cannot be compared with the table above, where the API ran directly on Windows, in development mode and without Nginx and PgBouncer.
+
+### A sale with a waiting room, and two attacks on its leader
+
+`npm run load:waiting-room` on the same laptop, with 1,000 people, 100 seats and three API servers. Everything ran in Docker, including the people. 50 of them kept their seat, and the others let it go and left. This is a single run.
+
+| What | Result |
+|---|---|
+| Joining at the same moment, 95% answered within | 2.5 s |
+| Place in line shown after the sale opened, 95% within | 4.3 s |
+| Everyone had their turn after | 75 s |
+| Most people picking at once | 100, for 100 seats |
+| New leader after the first one was killed | 5.0 s |
+| New leader after the second one was frozen | 5.0 s |
+| Live streams cut by the kill, all opened again | 333 |
+| Requests that failed (502) and were sent again | 2 of several thousand |
+
+- **Nobody lost their place.** Everyone had exactly one place and one turn. In 643 checks during the sale, people were let in in order, and never more than there were free seats.
+- **The bot gained nothing.** Its 300 requests gave it one place, and its 100 tries to hold a seat before its turn were refused.
+- **Being early did not help.** The first 100 people to join got place 477 on average. The average of everyone is 500.5.
+- **5 seconds is how long a leader's time lasts.** Nobody is let in during that gap, and then the line moves on.
+- **The 75 seconds depend on the test.** Its people pick a seat within about a second. Real people take minutes.
+
+What broke on the way there:
+
+| Problem | Cause | Fix |
+|---|---|---|
+| About 5,000 requests were cut, and 95% knew their place only after 12 s | The people ran on Windows. Connections were cut once about 1,000 were open, probably by Docker Desktop. Nginx never saw them, and the API answered the others in about 0.03 s. | The people run inside Docker, next to Nginx |
 
 ### Making the answer "seat taken" cheaper
 

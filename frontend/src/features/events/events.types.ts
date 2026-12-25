@@ -30,6 +30,8 @@ export interface EventDetail extends EventSummary {
   description: string;
   /** The most tickets one person can have for this event. */
   ticketLimit: number;
+  /** Null if buyers do not have to wait in line. */
+  waitingRoom: { opensAt: string } | null;
   seatCount: number;
   /** Cheapest first. */
   priceTiers: PriceTier[];

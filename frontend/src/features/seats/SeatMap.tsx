@@ -16,7 +16,13 @@ const LEGEND: { look: SeatLook; label: string }[] = [
   { look: "sold", label: "Sold" },
 ];
 
+/** The looks that make sense for someone who is only watching. */
+const WATCHING_LOOKS: SeatLook[] = ["available", "held", "sold"];
+
 interface SeatMapProps {
+  title?: string;
+  /** For people who cannot pick seats here at all. */
+  isWatching?: boolean;
   sections: SeatSection[];
   seatsById: Map<number, Seat>;
   /** The price of each tier, ready to show, by tier ID. */
@@ -32,6 +38,8 @@ interface SeatMapProps {
 
 /** The live seat map: a choice of sections, and the seats of the chosen one. */
 export function SeatMap({
+  title = "Choose your seats",
+  isWatching = false,
   sections,
   seatsById,
   tierLabels,
@@ -58,7 +66,7 @@ export function SeatMap({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="seat-map-title" className="heading-6">
-          Choose your seats
+          {title}
         </h2>
         {connection === "live" ? (
           <Badge tone="success">
@@ -94,12 +102,14 @@ export function SeatMap({
       )}
 
       <ul className="flex flex-wrap gap-x-6 gap-y-2">
-        {LEGEND.map(({ look, label }) => (
-          <li key={look} className="caption-2 flex items-center gap-2 text-ink-secondary">
-            <SeatMark look={look} />
-            {label}
-          </li>
-        ))}
+        {LEGEND.filter(({ look }) => !isWatching || WATCHING_LOOKS.includes(look)).map(
+          ({ look, label }) => (
+            <li key={look} className="caption-2 flex items-center gap-2 text-ink-secondary">
+              <SeatMark look={look} />
+              {label}
+            </li>
+          ),
+        )}
       </ul>
 
       {/* Wide sections scroll sideways inside this box, so the page itself never does */}

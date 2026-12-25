@@ -9,6 +9,7 @@ import { SignInPage } from "../features/auth/SignInPage";
 import { SignUpPage } from "../features/auth/SignUpPage";
 import { BookingPage } from "../features/bookings/BookingPage";
 import { BookingsPage } from "../features/bookings/BookingsPage";
+import { DemoPage } from "../features/demo/DemoPage";
 import { EventPage } from "../features/events/EventPage";
 import { EventsPage } from "../features/events/EventsPage";
 import { HomePage } from "../features/home/HomePage";
@@ -21,6 +22,7 @@ import { OrganizerEventsPage } from "../features/organizer/OrganizerEventsPage";
 import { RequireOrganizer } from "../features/organizer/RequireOrganizer";
 import { PrivacyPage } from "../features/legal/PrivacyPage";
 import { TermsPage } from "../features/legal/TermsPage";
+import { WaitingRoomPage } from "../features/waiting-room/WaitingRoomPage";
 import { ErrorPage } from "./ErrorPage";
 import { NotFoundPage } from "./NotFoundPage";
 
@@ -33,6 +35,7 @@ export const router = createBrowserRouter([
       { index: true, element: <HomePage /> },
       { path: "events", element: <EventsPage /> },
       { path: "events/:id", element: <EventPage /> },
+      { path: "demo", element: <DemoPage /> },
       { path: "privacy", element: <PrivacyPage /> },
       { path: "terms", element: <TermsPage /> },
       {
@@ -50,6 +53,7 @@ export const router = createBrowserRouter([
         // Visitors are asked to sign in first, and then come back
         element: <RequireAuth />,
         children: [
+          { path: "events/:id/waiting-room", element: <WaitingRoomPage /> },
           { path: "bookings", element: <BookingsPage /> },
           { path: "bookings/:id", element: <BookingPage /> },
           { path: "tickets", element: <TicketsPage /> },

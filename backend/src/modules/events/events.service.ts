@@ -137,6 +137,19 @@ export class EventsService {
     return toEventDetailDTO(updated);
   }
 
+  /** Can also change after publishing, but not once sales are open. */
+  async setWaitingRoom(id: string, organizerId: string, enabled: boolean): Promise<EventDetailDTO> {
+    await this.findOwned(id, organizerId);
+    if (!(await eventsRepository.setWaitingRoom(id, organizerId, enabled))) {
+      throw new ConflictError(
+        "Ticket sales are open, so the waiting room can no longer be turned on or off",
+        { code: "SALE_STARTED" },
+      );
+    }
+    await eventsCache.clear(id);
+    return this.getOwn(id, organizerId);
+  }
+
   // ─── Posters ───────────────────────────────────────────────────────────────
   // A poster does not affect seats or prices, so it can change after the event is published.
 
