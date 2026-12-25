@@ -7,6 +7,7 @@ import { signAccessToken } from "../../lib/jwt.js";
 import { prisma } from "../../lib/prisma.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
 import { eventsService } from "../events/events.service.js";
+import { BookingsService } from "./bookings.service.js";
 
 // The real app and a real PostgreSQL database. Nothing is mocked, because the locks and the
 // database rules are what these tests are about.
@@ -228,6 +229,22 @@ describe("many requests at once", { timeout: 60_000 }, () => {
     const responses = await Promise.all(buyers.map((person) => hold(person, [seatIds[0]])));
 
     expect(countResults(responses)).toEqual({ "201": 1, SEAT_TAKEN: 19 });
+    expect(await prisma.booking.count({ where: { eventId } })).toBe(1);
+  });
+
+  it("gives one seat to exactly one buyer when 10 servers try at once", async () => {
+    // Within one server, requests for a seat take turns. Every service here has its own turns, as
+    // separate servers do, so only the locks in PostgreSQL stand between them.
+    const buyers = await Promise.all(Array.from({ length: 10 }, () => createAccount("BUYER")));
+
+    const results = await Promise.allSettled(
+      buyers.map(({ id }) => new BookingsService().holdSeats(id, eventId, [seatIds[0]])),
+    );
+
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    for (const result of results) {
+      if (result.status === "rejected") expect(result.reason).toMatchObject({ code: "SEAT_TAKEN" });
+    }
     expect(await prisma.booking.count({ where: { eventId } })).toBe(1);
   });
 

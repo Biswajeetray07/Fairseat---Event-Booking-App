@@ -22,6 +22,7 @@ interface HoldRequest {
 
 /** The steps of the real service that this file calls or replaces. They are private there. */
 interface HoldSteps {
+  turns: { run: <T>(request: HoldRequest, attempt: () => Promise<T>) => Promise<T> };
   lockAndHold: (
     tx: Tx,
     request: HoldRequest,
@@ -31,7 +32,10 @@ interface HoldSteps {
 }
 
 const steps = bookingsService as unknown as HoldSteps;
-const holdWithRowLocks = steps.lockAndHold;
+const lockAndHold = steps.lockAndHold.bind(steps);
+// The real code lets one request at a time try for a seat. Then nobody would collide, and there
+// would be nothing to compare.
+steps.turns = { run: (_request, attempt) => attempt() };
 
 let undoneBookings = 0;
 
@@ -39,12 +43,20 @@ function seatTaken(): ConflictError {
   return new ConflictError("At least one of these seats is already taken", { code: "SEAT_TAKEN" });
 }
 
+/** A quick look without locks, which turns most people away in both versions. */
+async function refuseIfTaken(tx: Tx, { eventId, seatIds }: HoldRequest): Promise<void> {
+  const holders = await bookingsRepository.findSeatHolders(eventId, seatIds, tx);
+  if (holders.size > 0) throw seatTaken();
+}
+
+const holdWithRowLocks: HoldSteps["lockAndHold"] = async (tx, request) => {
+  await refuseIfTaken(tx, request);
+  return lockAndHold(tx, request);
+};
+
 const holdOptimistically: HoldSteps["lockAndHold"] = async (tx, request) => {
   const { userId, eventId, seatIds } = request;
-
-  // The same as in the real code, up to where that locks the seats
-  const taken = await bookingsRepository.findSeatsHeldByOthers(tx, eventId, seatIds, userId);
-  if (taken.length > 0) throw seatTaken();
+  await refuseIfTaken(tx, request);
   await bookingsRepository.lockBuyer(tx, userId, eventId);
   if (await bookingsRepository.findPending(tx, userId, eventId)) {
     throw new Error("The comparison only supports buyers without an earlier hold");

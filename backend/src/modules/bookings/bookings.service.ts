@@ -6,6 +6,7 @@ import {
   UnprocessableError,
 } from "../../errors/app.error.js";
 import type { Prisma } from "../../generated/prisma/client.js";
+import { shareInProgress } from "../../lib/share-in-progress.js";
 import { eventsRepository } from "../events/events.repository.js";
 import { currentSeatStatus } from "../seats/seats.availability.js";
 import { seatUpdates } from "../seats/seats.updates.js";
@@ -16,6 +17,7 @@ import {
 } from "./bookings.constants.js";
 import { toBookingDTO, type BookingDTO } from "./bookings.dto.js";
 import { bookingsRepository, type BookingRecord } from "./bookings.repository.js";
+import { assertNoneTaken, SeatTurns } from "./bookings.turns.js";
 
 type SaleDetails = NonNullable<Awaited<ReturnType<typeof eventsRepository.findSaleDetails>>>;
 
@@ -45,27 +47,26 @@ function assertOnSale({ salesOpenAt, startsAt }: SaleDetails): void {
   }
 }
 
-function assertNoneTaken(takenSeatIds: number[]): void {
-  if (takenSeatIds.length === 0) return;
-  throw new ConflictError("At least one of these seats is already taken", {
-    code: "SEAT_TAKEN",
-    details: { seatIds: takenSeatIds },
-  });
-}
-
 export class BookingsService {
+  private readonly turns = new SeatTurns((eventId, seatIds) =>
+    bookingsRepository.findSeatHolders(eventId, seatIds),
+  );
+  private readonly findSaleDetails = shareInProgress((eventId) =>
+    eventsRepository.findSaleDetails(eventId),
+  );
+
   /**
    * Reserves the seats for 10 minutes. The buyer gets all of them or none.
    * Asking for the same seats again returns the same booking.
    */
   async holdSeats(userId: string, eventId: string, seatIds: number[]): Promise<BookingDTO> {
-    const event = await eventsRepository.findSaleDetails(eventId);
+    const event = await this.findSaleDetails(eventId);
     if (!event) throw new NotFoundError("Event not found");
     assertOnSale(event);
 
     const request = { userId, eventId, seatIds, ticketLimit: event.ticketLimit };
-    const { booking, changedSeatIds } = await bookingsRepository.transaction((tx) =>
-      this.lockAndHold(tx, request),
+    const { booking, changedSeatIds } = await this.turns.run(request, () =>
+      bookingsRepository.transaction((tx) => this.lockAndHold(tx, request)),
     );
     seatUpdates.publish(eventId, changedSeatIds);
     return toBookingDTO(booking);
@@ -105,9 +106,6 @@ export class BookingsService {
     tx: Prisma.TransactionClient,
     { userId, eventId, seatIds, ticketLimit }: HoldRequest,
   ): Promise<HoldResult> {
-    // In a rush, this turns most people away without making them wait for a lock
-    assertNoneTaken(await bookingsRepository.findSeatsHeldByOthers(tx, eventId, seatIds, userId));
-
     await bookingsRepository.lockBuyer(tx, userId, eventId);
     const previous = await bookingsRepository.findPending(tx, userId, eventId);
 

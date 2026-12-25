@@ -67,6 +67,12 @@ export async function withLocalApi(test: () => Promise<boolean>): Promise<never>
   if (!baseUrl || new URL(databaseUrl ?? "postgresql://none").hostname !== "localhost") {
     throw new Error("Start this through its npm script, so it uses the local database");
   }
+  // A variable set in the terminal wins over local.env, so the API would start on another port
+  if (process.env.PORT !== new URL(baseUrl).port) {
+    throw new Error(
+      `PORT is ${process.env.PORT} but should be ${new URL(baseUrl).port}. It is probably still set in this terminal. Run "Remove-Item Env:PORT" or open a new one.`,
+    );
+  }
 
   let passed = false;
   try {

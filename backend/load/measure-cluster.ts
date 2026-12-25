@@ -1,5 +1,3 @@
-import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
   prepareCrash,
@@ -9,6 +7,7 @@ import {
   useServers,
 } from "./cluster.js";
 import { checkInvariants, prepareBuyers } from "./local-api.js";
+import { runRush, type RushResult } from "./rush.js";
 
 // Many buyers want one seat: with one API server, with three, and with three while one of them
 // crashes. Nginx, PgBouncer, PostgreSQL and the servers all run in Docker on this computer.
@@ -26,40 +25,6 @@ const CRASH_AFTER_MS = 400;
 /** A buyer who gets an error asks again, up to this many times. */
 const RETRIES = 5;
 
-/** k6 ends with this code when a buyer count is wrong, and with others when it cannot run. */
-const K6_TEST_FAILED = 99;
-
-interface RushResult {
-  gotSeat: number;
-  refused: number;
-  failed: number;
-  triedAgain: number;
-  errors: string;
-  p95Ms: number;
-  slowestMs: number;
-}
-
-/** Calls onRush when the buyers start asking for the seat. */
-async function runRush(onRush: (rushAt: number) => void): Promise<RushResult> {
-  const exitCode = await new Promise<number | null>((resolve, reject) => {
-    const k6 = spawn("k6", ["run", "--quiet", "load/one-seat.js"], {
-      stdio: ["ignore", "inherit", "pipe"],
-      env: { ...process.env, ANNOUNCE_RUSH: "true", RETRIES: String(RETRIES) },
-    });
-    k6.stderr.setEncoding("utf8").on("data", (text: string) => {
-      const rushAt = /rush at (\d+)/.exec(text)?.[1];
-      if (rushAt) onRush(Number(rushAt));
-      else process.stderr.write(text);
-    });
-    k6.on("error", reject);
-    k6.on("close", resolve);
-  });
-  if (exitCode !== 0 && exitCode !== K6_TEST_FAILED) throw new Error("k6 could not run");
-
-  const file = new URL("./.data/one-seat-result.json", import.meta.url);
-  return JSON.parse(await readFile(file, "utf8")) as RushResult;
-}
-
 async function runRound(servers: string[]) {
   await prepareBuyers(buyerCount);
 
@@ -67,7 +32,7 @@ async function runRound(servers: string[]) {
     readCpuSeconds(servers),
     readCpuSeconds(["load-db"]),
   ]);
-  const result = await runRush(() => undefined);
+  const result = await runRush({ retries: RETRIES });
   const [apiAfter, databaseAfter] = await Promise.all([
     readCpuSeconds(servers),
     readCpuSeconds(["load-db"]),
@@ -87,12 +52,15 @@ async function runRoundWithCrash() {
   const crash = await prepareCrash(CRASHING_SERVER);
 
   let crashed: Promise<number> | undefined;
-  const result = await runRush((rushAt) => {
-    crashed = sleep(Math.max(0, rushAt + CRASH_AFTER_MS - Date.now()))
-      .then(crash)
-      .then(() => Date.now() - rushAt);
-    // Handled below. Without this, a failure would end the script before it cleans up.
-    crashed.catch(() => undefined);
+  const result = await runRush({
+    retries: RETRIES,
+    onRush: (rushAt) => {
+      crashed = sleep(Math.max(0, rushAt + CRASH_AFTER_MS - Date.now()))
+        .then(crash)
+        .then(() => Date.now() - rushAt);
+      // Handled below. Without this, a failure would end the script before it cleans up.
+      crashed.catch(() => undefined);
+    },
   });
   if (!crashed) throw new Error("k6 did not say when the rush started");
 

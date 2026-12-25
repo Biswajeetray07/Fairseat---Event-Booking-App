@@ -110,24 +110,24 @@ export class BookingsRepository {
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
 
-  /** A quick look without locks, so the answer can be out of date a moment later. */
-  async findSeatsHeldByOthers(
-    tx: Tx,
+  /**
+   * Which of these seats are taken, and by whom. A quick look without locks, so the answer can be
+   * out of date a moment later.
+   */
+  async findSeatHolders(
     eventId: string,
     seatIds: number[],
-    userId: string,
-  ): Promise<number[]> {
-    const seats = await tx.$queryRaw<{ id: number }[]>`
-      SELECT s.id
+    db: Tx = prisma,
+  ): Promise<Map<number, string>> {
+    const seats = await db.$queryRaw<{ id: number; userId: string }[]>`
+      SELECT s.id, b."userId"
       FROM seats s
       JOIN bookings b ON b.id = s."currentBookingId"
       WHERE s."eventId" = ${eventId}
         AND s.id = ANY(${seatIds}::int[])
-        AND b."userId" <> ${userId}
         AND (s.status = 'SOLD' OR s."holdExpiresAt" > clock_timestamp())
-      ORDER BY s.id
     `;
-    return seats.map((seat) => seat.id);
+    return new Map(seats.map((seat) => [seat.id, seat.userId]));
   }
 
   /** The real time. now() would stay at the moment the transaction started, before any waiting. */

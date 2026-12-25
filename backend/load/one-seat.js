@@ -38,7 +38,7 @@ export const options = {
 
 export function setup() {
   const rushAt = Date.now() + RUSH_AFTER_MS;
-  // measure-cluster.ts waits for this line, to crash a server at the right moment
+  // rush.ts waits for this line, for example to crash a server at the right moment
   if (__ENV.ANNOUNCE_RUSH) console.log(`rush at ${rushAt}`);
   return { rushAt };
 }
@@ -108,7 +108,7 @@ ${tokens.length} buyers wanted the same seat
 
 ${passed ? "PASS: one buyer got the seat, everyone else got a clear answer" : `FAIL: the seat went to ${winners} buyers, and ${count("failed")} requests failed`}
 `,
-    // For compare-locking.ts and measure-cluster.ts. The path starts from the folder that k6
+    // For compare-locking.ts and rush.ts. The path starts from the folder that k6
     // was started in.
     "load/.data/one-seat-result.json": JSON.stringify({
       gotSeat: winners,

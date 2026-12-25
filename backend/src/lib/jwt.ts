@@ -1,8 +1,13 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createSecretKey, randomUUID, type KeyObject } from "node:crypto";
 import jwt, { type JwtPayload, type SignOptions } from "jsonwebtoken";
 import { env } from "../config/env.js";
 
 const ALGORITHM = "HS256";
+
+// Given plain text, the library first tries to read it as a public key, on every single check.
+// That takes about 40 times as long as the check itself.
+const ACCESS_KEY = createSecretKey(Buffer.from(env.JWT_ACCESS_SECRET));
+const REFRESH_KEY = createSecretKey(Buffer.from(env.JWT_REFRESH_SECRET));
 
 type TokenType = "access" | "refresh";
 
@@ -12,8 +17,8 @@ function expiresIn(value: string): SignOptions["expiresIn"] {
 }
 
 /** Checks the signature, the expiry, and that the token is the expected type. */
-function verifyToken(token: string, secret: string, type: TokenType) {
-  const payload = jwt.verify(token, secret, { algorithms: [ALGORITHM] });
+function verifyToken(token: string, key: KeyObject, type: TokenType) {
+  const payload = jwt.verify(token, key, { algorithms: [ALGORITHM] });
   if (typeof payload === "string" || payload.typ !== type || typeof payload.userId !== "string") {
     throw new Error(`Not a valid ${type} token`);
   }
@@ -22,7 +27,7 @@ function verifyToken(token: string, secret: string, type: TokenType) {
 
 /** `tv` is the user's token version. Raising it in the database revokes older tokens. */
 export function signAccessToken({ userId, tv = 0 }: { userId: string; tv?: number }): string {
-  return jwt.sign({ userId, tv, typ: "access" }, env.JWT_ACCESS_SECRET, {
+  return jwt.sign({ userId, tv, typ: "access" }, ACCESS_KEY, {
     algorithm: ALGORITHM,
     expiresIn: expiresIn(env.JWT_ACCESS_EXPIRES_IN),
   });
@@ -30,7 +35,7 @@ export function signAccessToken({ userId, tv = 0 }: { userId: string; tv?: numbe
 
 /** Each refresh token has its own ID, so two created in the same second still differ. */
 export function signRefreshToken({ userId }: { userId: string }): string {
-  return jwt.sign({ userId, typ: "refresh" }, env.JWT_REFRESH_SECRET, {
+  return jwt.sign({ userId, typ: "refresh" }, REFRESH_KEY, {
     algorithm: ALGORITHM,
     expiresIn: expiresIn(env.JWT_REFRESH_EXPIRES_IN),
     jwtid: randomUUID(),
@@ -38,7 +43,7 @@ export function signRefreshToken({ userId }: { userId: string }): string {
 }
 
 export function verifyAccessToken(token: string): { userId: string; tv: number; exp?: number } {
-  const payload = verifyToken(token, env.JWT_ACCESS_SECRET, "access");
+  const payload = verifyToken(token, ACCESS_KEY, "access");
   return {
     userId: payload.userId,
     tv: typeof payload.tv === "number" ? payload.tv : 0,
@@ -47,7 +52,7 @@ export function verifyAccessToken(token: string): { userId: string; tv: number; 
 }
 
 export function verifyRefreshToken(token: string): { userId: string } {
-  const { userId } = verifyToken(token, env.JWT_REFRESH_SECRET, "refresh");
+  const { userId } = verifyToken(token, REFRESH_KEY, "refresh");
   return { userId };
 }
 

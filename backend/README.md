@@ -246,10 +246,11 @@ A ticket's `qrCode` is the text to put in the QR code: `ticketId.version.signatu
 
 Holding seats is one transaction in `bookings.service.ts`:
 
-1. Take a quick look without locks. In a rush, this turns most people away at once.
-2. Lock this buyer for this event, so parallel requests cannot get around the limits.
-3. Lock the seats in ID order, then check them. Nobody can change them until the transaction ends.
-4. Check the limits, end any expired holds on the seats, and save the booking.
+1. Lock this buyer for this event, so parallel requests cannot get around the limits.
+2. Lock the seats in ID order, then check them. Nobody can change them until the transaction ends.
+3. Check the limits, end any expired holds on the seats, and save the booking.
+
+Before that, requests for the same seat take turns inside each API server (`bookings.turns.ts`). One takes a quick look without locks and then tries for the seat, while the others wait for its result. In a rush, one look can turn all of them away. This only saves work: several servers can still try for the same seat at once, and the locks decide.
 
 If the code ever gets this wrong, a unique index in PostgreSQL still refuses a second active booking for a seat.
 
@@ -301,6 +302,14 @@ npm run load:cluster          # 1,000 buyers. Use "-- 200" for a quick try.
 
 It starts its own temporary Nginx, API servers, Redis, PgBouncer and Postgres in Docker. Stop `cluster:up` first, so they do not compete for memory. A buyer who gets an error asks again, as the web app does.
 
+To see which step of a refused booking uses the most processor time in the API:
+
+```sh
+npm run load:steps            # 1,000 buyers. Use "-- 200" for a quick try.
+```
+
+It measures a whole rush first, and then each step on its own.
+
 To time event searches, which needs only Docker:
 
 ```sh
@@ -342,19 +351,50 @@ What broke on the way there:
 
 | API servers | Got the seat | Told it was taken | Had to ask again | 95% answered within | Processor time: API | Processor time: PostgreSQL |
 |---|---|---|---|---|---|---|
-| 1 | 1 | 999 | 0 | 5.3 s | 9.2 s | 3.5 s |
-| 1 | 1 | 999 | 0 | 4.9 s | 8.6 s | 3.2 s |
-| 3 | 1 | 999 | 0 | 2.6 s | 14.8 s | 4.1 s |
-| 3 | 1 | 999 | 0 | 2.6 s | 13.7 s | 4.0 s |
-| 3, and one is killed after 1.1 s | 1 | 999 | 334 | 3.7 s | not measured | not measured |
+| 1 | 1 | 999 | 0 | 3.0 s | 6.6 s | 1.9 s |
+| 1 | 1 | 999 | 0 | 3.4 s | 7.1 s | 2.1 s |
+| 3 | 1 | 999 | 0 | 1.3 s | 10.5 s | 2.1 s |
+| 3 | 1 | 999 | 0 | 1.4 s | 9.5 s | 2.3 s |
+| 3, and one is killed after 1.0 s | 1 | 999 | 333 | 2.2 s | not measured | not measured |
 
 The invariant check found no problems after any round.
 
-- **Three servers were about 1.9 times as fast**, not 3 times. Everything shares one processor, and together the servers used about 1.6 times as much processor time for the same work. Most of the work is in the API and not in PostgreSQL.
-- **The crash cost 334 buyers an error (502).** That is the third of the requests that the killed server was working on. Nginx does not send them to another server, because it cannot know if the booking was already saved. In this test, each of these buyers asked again after about a second and got a proper answer. That is safe, because asking for the same seats again returns the same booking.
-- **A cold server struggles.** In the warm-up round with one server, which had just started, 51 buyers first got a 504, because Nginx could not connect to it within 2 seconds. They got an answer when they asked again. It did not happen in any other round with 1,000 buyers.
+- **Three servers were about 2.4 times as fast**, not 3 times. Everything shares one processor, and together the servers used about 1.5 times as much processor time for the same work. Most of the work is in the API and not in PostgreSQL.
+- **The crash cost 333 buyers an error (502).** That is the third of the requests that the killed server was working on. Nginx does not send them to another server, because it cannot know if the booking was already saved. In this test, each of these buyers asked again after about a second and got a proper answer. That is safe, because asking for the same seats again returns the same booking.
+- **A cold server struggles.** In the warm-up round with one server, which had just started, 16 buyers first got a 504, because Nginx could not connect to it within 2 seconds. They got an answer when they asked again. It did not happen in any other round with 1,000 buyers.
 
 These times cannot be compared with the table above, where the API ran directly on Windows, in development mode and without Nginx and PgBouncer.
+
+### Making the answer "seat taken" cheaper
+
+In a rush, almost every buyer is only told that the seat is taken. `npm run load:steps` showed what that answer cost the API, with 1,000 buyers and one API process on Windows:
+
+| Step | Processor time before | Processor time after |
+|---|---|---|
+| Check the sign in token | 1.36 ms | 0.03 ms |
+| Load the user | 0.30 ms | 0.22 ms |
+| Load the event | 1.16 ms | shared |
+| Check the seat | 2.12 ms | shared |
+| Everything else | 2.93 ms | 2.86 ms |
+| **Whole request** | **7.86 ms** | **3.11 ms** |
+
+What was expensive, and what fixed it:
+
+| Problem | Cause | Fix |
+|---|---|---|
+| Checking a token took longer than loading the user | `jsonwebtoken` first tries to read a secret given as text as a public key, and fails, on every check | Give it a finished key object. This helps every signed-in request. |
+| Every buyer checked the seat in their own transaction | The check came after the transaction had started | Requests for the same seat take turns in each server, and one check answers everyone who is waiting |
+| Every buyer loaded the same event | Nothing was shared | Requests at the same moment share one query |
+
+The result with `load:cluster`, as the average of two rounds each:
+
+| API servers | 95% answered within, before | After | Processor time of PostgreSQL, before | After |
+|---|---|---|---|---|
+| 1 | 5.1 s | 3.2 s | 3.4 s | 2.0 s |
+| 3 | 2.6 s | 1.3 s | 4.1 s | 2.2 s |
+| 3, and one is killed (one round) | 3.7 s | 2.2 s | not measured | not measured |
+
+Most of what is left is HTTP, JSON and logging. The gain is this large only when many people want the same seat. Buyers who want different seats share less.
 
 ### Row locks compared with optimistic locking
 
@@ -373,6 +413,8 @@ In every round one buyer got the seat, 999 were told it was taken, and the invar
 There is no clear difference in speed. The API uses 10 database connections, so at most 10 buyers can collide at the same moment, and a quick check turns the others away in both versions. With optimistic locking, 9 of those 10 created a booking that had to be undone.
 
 We keep the row locks. They are just as fast here and do no wasted work. They also make it simpler to give a group all of its seats or none, and to take over seats whose hold has run out, because nothing can change between the check and the booking. This test only covers a rush for a single seat, with one API process.
+
+These rounds were run before requests for the same seat took turns. The comparison still runs without the turns, because nobody would collide otherwise.
 
 ### Searching 1 million events
 
