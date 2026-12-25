@@ -47,6 +47,12 @@ function headingOf(booking: Booking, view: View, isHeld: boolean): { title: stri
         text: "Nobody else can take them until the time runs out. Nothing has been charged yet.",
       };
     case "confirming":
+      if (booking.status === "CANCELLED") {
+        return {
+          title: "You released these seats",
+          text: "They went back on sale right away. If you had already paid, you will get a full refund. This page updates by itself.",
+        };
+      }
       return {
         title: "Confirming your payment",
         text: isHeld
@@ -150,6 +156,12 @@ function BookingContent({ booking, hasBeenToCheckout, onCheckoutVisit }: Booking
             >
               {release.isPending ? "Releasing your seats" : "Release these seats"}
             </Button>
+            {view === "confirming" && (
+              <p className="caption-2 text-ink-secondary">
+                If you have already paid and you release these seats, you will get a full refund and
+                no tickets.
+              </p>
+            )}
             <p className="caption-2 text-ink-tertiary">
               You pay on a test page, and no real money moves. If it asks for a card, use a test
               card and never a real one. Releasing counts as one of the 3 times you can hold seats
