@@ -25,6 +25,22 @@ Create each secret with `node -e "console.log(crypto.randomBytes(32).toString('h
 
 To run the API and the web app at one address, as they will run online, build the web app with `npm run build` in `frontend/`. Then start the API with `SERVE_WEB_APP=true` and `CORS_ORIGIN=http://localhost:4000`, and open http://localhost:4000.
 
+### Run three API servers
+
+```sh
+npm run cluster:up        # stop "npm run dev" first, because this uses the same port
+npm run cluster:down
+```
+
+This builds the API as a Docker image and starts it three times, with Nginx in front at http://localhost:4000. The web app and `npm run stripe:listen` work without any changes. The servers read `.env`, so they use the same database as `npm run dev`. They do not see code changes until you run `cluster:up` again. The fake payment provider cannot be used this way, so set `PAYMENT_PROVIDER=stripe` to try payments.
+
+- **See who answers:** every response has an `X-Served-By` header, and `docker compose logs -f nginx` shows the server for each request.
+- **Stop one:** `docker compose stop api-2` lets it finish its requests first. `docker compose kill api-2` is like a crash. `docker compose start api-2` brings it back.
+
+Nginx sends requests to the servers in turn. If it cannot reach one, the next server gets the request. If a server crashes in the middle of a `POST`, the visitor gets an error, because Nginx cannot know if it was already carried out. Holding the same seats again is safe, and so is a payment with the same `Idempotency-Key`.
+
+Rate limits are still counted by each server for itself, so three servers together allow up to three times as much.
+
 ## Commands
 
 | Command | What it does |
@@ -33,6 +49,7 @@ To run the API and the web app at one address, as they will run online, build th
 | `npm run pay` | Starts the fake payment provider. Needed to pay while `PAYMENT_PROVIDER` is `fake-pay`. |
 | `npm run stripe:listen` | Passes Stripe's messages on to this computer. Needed to pay while `PAYMENT_PROVIDER` is `stripe`. |
 | `npm run services:up` / `npm run services:down` | Starts or stops the test inbox, file storage and Redis |
+| `npm run cluster:up` / `npm run cluster:down` | Starts or stops three API servers behind Nginx, in Docker |
 | `npm run storage:setup` | Creates the bucket for posters, and lets browsers upload to it and everyone read from it. Needed once. |
 | `npm run db:migrate` | Creates and applies a migration after `schema.prisma` changes |
 | `npm run db:seed` | Creates demo accounts and three events, and prints the sign-in details. Running it again replaces those events. |

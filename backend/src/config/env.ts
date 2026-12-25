@@ -63,6 +63,8 @@ const envSchema = z
     POSTERS_ENABLED: flag.default(true),
     /** File storage that speaks Amazon S3's language. Locally: "npm run services:up". */
     STORAGE_ENDPOINT: z.url().default("http://localhost:8333"),
+    /** Where browsers upload to, if they need another address than the API. */
+    STORAGE_UPLOAD_ENDPOINT: z.url().optional(),
     STORAGE_REGION: z.string().default("us-east-1"),
     STORAGE_BUCKET: z.string().default("fairseat-posters"),
     /** The defaults match docker-compose.yml and are refused in production. */
@@ -96,10 +98,14 @@ const envSchema = z
       env.STORAGE_ACCESS_KEY !== LOCAL_STORAGE_KEY,
     "Set STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY in production, or POSTERS_ENABLED=false",
   )
-  .transform((env) => ({
-    ...env,
-    STORAGE_PUBLIC_URL: env.STORAGE_PUBLIC_URL ?? `${env.STORAGE_ENDPOINT}/${env.STORAGE_BUCKET}`,
-  }));
+  .transform((env) => {
+    const uploadEndpoint = env.STORAGE_UPLOAD_ENDPOINT ?? env.STORAGE_ENDPOINT;
+    return {
+      ...env,
+      STORAGE_UPLOAD_ENDPOINT: uploadEndpoint,
+      STORAGE_PUBLIC_URL: env.STORAGE_PUBLIC_URL ?? `${uploadEndpoint}/${env.STORAGE_BUCKET}`,
+    };
+  });
 
 export type Env = z.infer<typeof envSchema>;
 

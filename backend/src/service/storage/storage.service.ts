@@ -13,16 +13,23 @@ import { ServiceUnavailableError } from "../../errors/app.error.js";
 import { logger } from "../../lib/logger.js";
 
 /** Works with Amazon S3 and with anything that speaks its language, such as SeaweedFS. */
-export const storageClient = new S3Client({
-  endpoint: env.STORAGE_ENDPOINT,
-  region: env.STORAGE_REGION,
-  credentials: { accessKeyId: env.STORAGE_ACCESS_KEY, secretAccessKey: env.STORAGE_SECRET_KEY },
-  // "http://host/bucket/key" instead of "http://bucket.host/key", which needs extra DNS setup
-  forcePathStyle: true,
-  // Newer checksums are an Amazon extension that other servers may not understand
-  requestChecksumCalculation: "WHEN_REQUIRED",
-  responseChecksumValidation: "WHEN_REQUIRED",
-});
+function createClient(endpoint: string): S3Client {
+  return new S3Client({
+    endpoint,
+    region: env.STORAGE_REGION,
+    credentials: { accessKeyId: env.STORAGE_ACCESS_KEY, secretAccessKey: env.STORAGE_SECRET_KEY },
+    // "http://host/bucket/key" instead of "http://bucket.host/key", which needs extra DNS setup
+    forcePathStyle: true,
+    // Newer checksums are an Amazon extension that other servers may not understand
+    requestChecksumCalculation: "WHEN_REQUIRED",
+    responseChecksumValidation: "WHEN_REQUIRED",
+  });
+}
+
+export const storageClient = createClient(env.STORAGE_ENDPOINT);
+
+/** Only signs links and never connects. The address is part of the signature. */
+const uploadLinkClient = createClient(env.STORAGE_UPLOAD_ENDPOINT);
 
 export interface StoredFile {
   /** In bytes. */
@@ -48,7 +55,7 @@ export class ObjectStorage {
       Key: key,
       ContentType: contentType,
     });
-    return getSignedUrl(storageClient, upload, {
+    return getSignedUrl(uploadLinkClient, upload, {
       expiresIn: expiresInSeconds,
       // Makes the content type part of the signature, so the browser cannot send another one
       signableHeaders: new Set(["content-type"]),

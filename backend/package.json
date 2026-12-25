@@ -14,6 +14,8 @@
     "stripe:listen": "stripe listen --events checkout.session.completed,checkout.session.async_payment_succeeded --forward-to localhost:4000/api/webhooks/stripe",
     "services:up": "docker compose up -d --remove-orphans",
     "services:down": "docker compose down",
+    "cluster:up": "docker build -t fairseat-api:local . && docker compose --profile cluster up -d --wait",
+    "cluster:down": "docker compose --profile cluster rm --stop --force nginx api-1 api-2 api-3",
     "storage:setup": "tsx src/service/storage/setup.ts",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev && prisma generate",

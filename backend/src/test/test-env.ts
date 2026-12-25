@@ -29,6 +29,8 @@ export const testEnv = {
   TICKET_SECRET: "test-only-ticket-secret-0123456789abcdef",
   // The tests must not need a built web app
   SERVE_WEB_APP: "false",
+  // The poster tests bring their own file storage
+  POSTERS_ENABLED: "true",
   // Tests never talk to Stripe, whatever .env says
   PAYMENT_PROVIDER: "fake-pay",
   // The payment tests start their own copy of the fake provider here

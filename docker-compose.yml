@@ -1,5 +1,35 @@
 name: fairseat
 
+# One API server for "npm run cluster:up", which builds the image first. It uses the settings in
+# backend/.env, except for what is different inside Docker, where "localhost" is the container.
+x-api: &api
+  image: fairseat-api:local
+  pull_policy: never
+  profiles: [cluster]
+  environment:
+    PORT: 4000
+    TRUST_PROXY: 1
+    REDIS_URL: redis://redis:6379
+    STORAGE_ENDPOINT: http://storage:8333
+    # Browsers are outside Docker, so they upload to this address
+    STORAGE_UPLOAD_ENDPOINT: http://localhost:8333
+  volumes:
+    - type: bind
+      source: ./backend/.env
+      target: /app/.env
+      read_only: true
+      bind:
+        # Stops with an error if there is no .env, instead of creating an empty folder
+        create_host_path: false
+  depends_on: [redis, storage]
+  # A little longer than the 10 seconds the server gives itself to finish its requests
+  stop_grace_period: 15s
+  healthcheck:
+    test: ['CMD', 'node', '-e', 'fetch("http://localhost:4000/healthz").then((res) => process.exit(res.ok ? 0 : 1), () => process.exit(1))']
+    interval: 30s
+    start_period: 60s
+    start_interval: 2s
+
 # Local development only. The ports are not reachable from other machines.
 services:
   # Catches every email the app sends. Read them at http://localhost:8025
@@ -22,15 +52,38 @@ services:
     volumes:
       - storage-data:/data
 
-  # Keeps copies of popular pages. It saves nothing to disk, and drops the pages that nobody
-  # has used for the longest time once it is full.
+  # Keeps copies of popular pages, and passes messages between API servers. It saves nothing to
+  # disk, and drops the pages that nobody has used for the longest time once it is full.
   redis:
     image: redis:8-alpine
     command: ['redis-server', '--save', '', '--maxmemory', '100mb', '--maxmemory-policy', 'allkeys-lru']
     ports:
       - '127.0.0.1:6379:6379'
 
-  # The same, for "npm run load:browse", which starts it and removes it again
+  api-1: *api
+  api-2: *api
+  api-3: *api
+
+  # The one address for all three. It uses the port of "npm run dev", so the web app and Stripe
+  # find it without any changes. Stop "npm run dev" first.
+  nginx:
+    image: nginx:1.28-alpine
+    profiles: [cluster]
+    ports:
+      - '127.0.0.1:4000:80'
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      api-1: { condition: service_healthy }
+      api-2: { condition: service_healthy }
+      api-3: { condition: service_healthy }
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '--spider', 'http://127.0.0.1/healthz']
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+
+  # Another Redis, for "npm run load:browse", which starts it and removes it again
   load-redis:
     image: redis:8-alpine
     profiles: [load]

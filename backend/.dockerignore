@@ -1,0 +1,10 @@
+# Everything stays out of the image unless it is listed here, above all .env and its secrets
+*
+!package.json
+!package-lock.json
+!prisma.config.ts
+!tsconfig.json
+!prisma
+!src
+src/generated
+**/*.test.ts

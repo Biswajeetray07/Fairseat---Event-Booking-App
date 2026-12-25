@@ -13,7 +13,8 @@ The [project brief](PROJECT_BRIEF.md) explains what we are building and why.
 ```
 backend/              Express API (see backend/README.md)
 frontend/             React app
-docker-compose.yml    Test inbox and file storage for local development
+nginx/                Shares requests between three API servers
+docker-compose.yml    Everything that runs in Docker on a local computer
 ```
 
 To run the API, follow the [backend README](backend/README.md).
