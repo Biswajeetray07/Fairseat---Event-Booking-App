@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { ApiError } from "../../lib/api";
+import { RETRY_SAFELY } from "../../lib/retry";
 import {
   fetchBooking,
   fetchBookings,
@@ -54,10 +54,15 @@ export function useBookings({ eventId, enabled = true }: { eventId?: string; ena
 export function useHoldSeats(eventId: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // Asking for the same seats again returns the same booking
+    ...RETRY_SAFELY,
     mutationFn: (seatIds: number[]) => holdSeats(eventId, seatIds),
     onSuccess: (booking) => {
       // The booking page can then show it without asking the server again
       queryClient.setQueryData(bookingQuery(booking.id).queryKey, booking);
+    },
+    // Also after an error, because the seats may be held even if the answer never arrived
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: LISTS });
     },
   });
@@ -66,6 +71,8 @@ export function useHoldSeats(eventId: string) {
 export function useReleaseBooking(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
+    // Releasing a booking that was already released changes nothing
+    ...RETRY_SAFELY,
     mutationFn: () => releaseBooking(id),
     onSuccess: (booking) => {
       queryClient.setQueryData(bookingQuery(id).queryKey, booking);
@@ -76,14 +83,11 @@ export function useReleaseBooking(id: string) {
 
 /** Gets the address of the payment page for a booking. */
 export function useStartPayment(bookingId: string) {
-  // One key for as long as this page is open, so pressing the button twice is harmless
+  // One key for as long as this page is open, so asking twice cannot start a second payment
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
   return useMutation({
+    ...RETRY_SAFELY,
     mutationFn: () => startPayment(bookingId, idempotencyKey),
-    // The server says this when the first of two identical requests is still running
-    retry: (failureCount, error) =>
-      error instanceof ApiError && error.code === "REQUEST_IN_PROGRESS" && failureCount < 3,
-    retryDelay: 1_000,
   });
 }

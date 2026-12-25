@@ -138,7 +138,9 @@ function EventContent({ event }: { event: EventDetail }) {
 
   const button: HoldButton = {
     label: isHolding
-      ? "Holding your seats"
+      ? hold.failureCount > 0
+        ? "Still trying"
+        : "Holding your seats"
       : user
         ? "Hold seats for 10 minutes"
         : "Sign in to hold seats",
