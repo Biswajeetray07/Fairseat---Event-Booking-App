@@ -2,7 +2,6 @@ import { VideoCameraSlashIcon } from "@phosphor-icons/react";
 import type QrScanner from "qr-scanner";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "../../components/ui/Button";
-import { cn } from "../../lib/cn";
 
 /** Reading a code takes a moment on older phones, and more would only drain the battery. */
 const SCANS_PER_SECOND = 10;
@@ -77,15 +76,16 @@ export function CameraScanner({ isActive, onScan }: CameraScannerProps) {
 
   return (
     <div className="relative isolate flex aspect-square w-full items-center justify-center overflow-hidden rounded-3xl bg-surface-inverted">
+      {/* Never hide it, only cover it: qr-scanner would shrink a hidden video to nothing */}
       <video
         ref={videoRef}
         muted
         playsInline
         aria-label="The picture from your camera"
-        className={cn("size-full object-cover", state !== "on" && "invisible")}
+        className="size-full object-cover"
       />
       {state !== "on" && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-surface-inverted p-6 text-center">
           {state === "starting" ? (
             <p role="status" className="body-5 text-ink-inverted-secondary">
               Starting the camera. Your browser may ask if this page can use it.

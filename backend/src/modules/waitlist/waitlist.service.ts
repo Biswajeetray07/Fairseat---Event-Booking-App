@@ -17,10 +17,12 @@ type SaleDetails = NonNullable<Awaited<ReturnType<typeof eventsRepository.findSa
 export class WaitlistService {
   async getOwn(userId: string, eventId: string): Promise<WaitlistDTO> {
     const { startsAt } = await this.findEvent(eventId);
-    const [entry, offer] = await Promise.all([
-      waitlistRepository.findOwn(eventId, userId),
-      returnOffersRepository.findOpen(eventId, userId),
-    ]);
+    let [entry, offer] = await this.findPlace(eventId, userId);
+    if (offer && offer.expiresAt <= new Date()) {
+      // The job has not noticed it yet. Closing it decides if they keep their place.
+      await returnOffersRepository.closeExpired();
+      [entry, offer] = await this.findPlace(eventId, userId);
+    }
     return toWaitlistDTO(entry, offer, returnsCloseAt(startsAt));
   }
 
@@ -31,8 +33,6 @@ export class WaitlistService {
     if (place.status === "WAITING") return place;
 
     await this.assertCanJoin(userId, eventId, event);
-    // The job may not have closed their last offer yet, and that would cost them the new place
-    if (place.status === "MISSED") await returnOffersRepository.closeExpired();
     await waitlistRepository.join(eventId, userId);
     return this.getOwn(userId, eventId);
   }
@@ -47,6 +47,13 @@ export class WaitlistService {
       await waitlistRepository.leave(tx, eventId, userId);
     });
     return this.getOwn(userId, eventId);
+  }
+
+  private findPlace(eventId: string, userId: string) {
+    return Promise.all([
+      waitlistRepository.findOwn(eventId, userId),
+      returnOffersRepository.findOpen(eventId, userId),
+    ]);
   }
 
   private async assertCanJoin(

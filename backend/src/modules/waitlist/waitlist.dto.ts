@@ -4,7 +4,7 @@ import type { WaitlistEntryRecord } from "./waitlist.repository.js";
 
 /** Where one person stands on the waitlist of an event. */
 export interface WaitlistDTO {
-  /** MISSED means that they let an offer run out, which costs them their place. */
+  /** MISSED means that they knew about an offer and let it run out, which costs their place. */
   status: "NOT_JOINED" | "WAITING" | "LEFT" | "MISSED";
   /** Only set while waiting. */
   peopleAhead: number | null;
@@ -23,14 +23,10 @@ export function toWaitlistDTO(
   if (entry?.status !== "WAITING") {
     return { status: entry?.status ?? "NOT_JOINED", peopleAhead: null, offer: null, closesAt };
   }
-  // Counts from the first second, although the job may need a moment to write it down
-  if (offer && offer.expiresAt <= now) {
-    return { status: "MISSED", peopleAhead: null, offer: null, closesAt };
-  }
   return {
     status: "WAITING",
     peopleAhead: entry.peopleAhead,
-    offer: offer && toReturnOfferDTO(offer),
+    offer: offer && offer.expiresAt > now ? toReturnOfferDTO(offer) : null,
     closesAt,
   };
 }

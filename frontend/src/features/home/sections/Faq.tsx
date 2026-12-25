@@ -26,7 +26,7 @@ const QUESTIONS = [
   {
     question: "Can I let go of seats I am holding?",
     answer:
-      "Yes. Release them at checkout and they are free for others right away. To stop people from blocking seats, you can hold seats for one event 3 times in 30 minutes without paying.",
+      "Yes. Release them at checkout and they are free for others right away. To stop people from blocking seats, you can hold seats for one event 3 times in an hour without paying.",
   },
   {
     question: "Do I need an account?",

@@ -351,7 +351,7 @@ describe("limits for one buyer", { timeout: 30_000 }, () => {
     expect((await hold(buyer, [seatIds[2]])).status).toBe(201);
   });
 
-  it("allows 3 unpaid holds in 30 minutes, even if they were cancelled", async () => {
+  it("allows 3 unpaid holds in an hour, even if they were cancelled", async () => {
     for (let count = 0; count < 3; count += 1) {
       const res = await hold(buyer, [seatIds[0]]);
       expect(res.status).toBe(201);
@@ -362,12 +362,12 @@ describe("limits for one buyer", { timeout: 30_000 }, () => {
     expect(fourth.status).toBe(429);
     expect(fourth.body.error.code).toBe("HOLD_LIMIT");
     const waitSeconds = Number(fourth.headers["retry-after"]);
-    expect(waitSeconds).toBeGreaterThan(28 * 60);
-    expect(waitSeconds).toBeLessThanOrEqual(30 * 60);
+    expect(waitSeconds).toBeGreaterThan(58 * 60);
+    expect(waitSeconds).toBeLessThanOrEqual(60 * 60);
 
     await prisma.booking.updateMany({
       where: { eventId },
-      data: { createdAt: new Date(Date.now() - 31 * 60 * 1000) },
+      data: { createdAt: new Date(Date.now() - 61 * 60 * 1000) },
     });
     expect((await hold(buyer, [seatIds[0]])).status).toBe(201);
   });

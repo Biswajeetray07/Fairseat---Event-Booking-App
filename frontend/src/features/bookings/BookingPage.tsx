@@ -111,7 +111,7 @@ function BookingContent({ booking, hasBeenToCheckout, onCheckoutVisit }: Booking
               card and never a real one.{" "}
               {booking.fromWaitlist
                 ? "If you do not want the ticket, you keep your place on the waitlist."
-                : "Releasing counts as one of the 3 times you can hold seats for an event in 30 minutes without paying."}
+                : "Releasing counts as one of the 3 times you can hold seats for an event in an hour without paying."}
             </p>
           </div>
         )}

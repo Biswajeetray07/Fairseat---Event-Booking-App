@@ -76,12 +76,19 @@ async function addToWaitlist(eventId: string, count: number): Promise<Account[]>
 
 const handOut = () => returnOffersService.handOut();
 
-/** As if the 10 minutes had passed. */
-const runOut = (offerId: string) =>
-  prisma.returnOffer.update({
+/** As if the 10 minutes had passed. Usually, our email arrived right at the start of them. */
+async function runOut(offerId: string, { emailSentMinutesAgo = 11 as number | null } = {}) {
+  if (emailSentMinutesAgo !== null) {
+    await prisma.outboxEmail.updateMany({
+      where: { kind: "TICKET_OFFER", subjectId: offerId },
+      data: { status: "SENT", closedAt: new Date(Date.now() - emailSentMinutesAgo * MINUTE) },
+    });
+  }
+  await prisma.returnOffer.update({
     where: { id: offerId },
     data: { expiresAt: new Date(Date.now() - MINUTE) },
   });
+}
 
 const openOffers = (eventId: string) =>
   prisma.returnOffer.findMany({ where: { status: "OFFERED", entry: { eventId } } });
@@ -208,6 +215,35 @@ describe("the end of an offer", { timeout: 60_000 }, () => {
     expect(await placeOf(id, first)).toMatchObject({ status: "MISSED", offer: null });
     expect((await placeOf(id, second)).offer).toMatchObject({ number: offer.number });
     expect(await join(id, first)).toMatchObject({ status: "WAITING", peopleAhead: 1 });
+  });
+
+  it.each([
+    ["never went out", null],
+    ["went out too late", 3],
+  ])("costs nobody their place if our email %s", async (_, emailSentMinutesAgo) => {
+    const { id, seller, ticketIds } = await createSoldOutEvent();
+    const [first, second] = await addToWaitlist(id, 2);
+    await list(ticketIds[0], seller);
+    await handOut();
+
+    await runOut((await placeOf(id, first)).offer.id, { emailSentMinutesAgo });
+    expect(await placeOf(id, first)).toMatchObject({
+      status: "WAITING",
+      peopleAhead: 0,
+      offer: null,
+    });
+
+    // The next person is asked, so the ticket does not wait for the first one again and again
+    await handOut();
+    expect((await placeOf(id, first)).offer).toBeNull();
+    const { offer } = await placeOf(id, second);
+    expect(offer).not.toBeNull();
+
+    // But if that person does not want it, the first one gets another chance
+    await runOut(offer.id);
+    await handOut();
+    expect((await placeOf(id, second)).status).toBe("MISSED");
+    expect((await placeOf(id, first)).offer).not.toBeNull();
   });
 
   it("lets someone join again right after they missed it, before the job has run", async () => {

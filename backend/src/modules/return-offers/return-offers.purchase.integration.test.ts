@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Server } from "node:http";
+import { setTimeout as sleep } from "node:timers/promises";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { createFakePay, type FakePayment } from "../../../fake-pay/app.js";
@@ -15,6 +16,7 @@ import {
   holdSeats,
   SEAT_PRICE,
 } from "../../test/booking-fixtures.js";
+import { bookingsRepository } from "../bookings/bookings.repository.js";
 import { checkOpenPayments, sendDueRefunds } from "../payments/payments.jobs.js";
 import { paymentsService } from "../payments/payments.service.js";
 import { returnOffersService } from "./return-offers.service.js";
@@ -136,6 +138,37 @@ async function ownerOf(seatId: number): Promise<string> {
     currentBookingId: tickets[0].bookingSeat.bookingId,
   });
   return tickets[0].ownerId;
+}
+
+/** Puts seats 3 and 4 back on sale, so there is something else to pick. */
+async function freeFanSeats(seatIds: number[]): Promise<number[]> {
+  const fanSeats = seatIds.slice(2);
+  await prisma.ticket.updateMany({
+    where: { bookingSeat: { seatId: { in: fanSeats } } },
+    data: { status: "RETURNED" },
+  });
+  await prisma.bookingSeat.updateMany({
+    where: { seatId: { in: fanSeats } },
+    data: { active: false },
+  });
+  await prisma.seat.updateMany({
+    where: { id: { in: fanSeats } },
+    data: { status: "AVAILABLE", currentBookingId: null },
+  });
+  return fanSeats;
+}
+
+/** Resolves once this many transactions wait for a lock that another one has. */
+async function untilWaiting(count: number): Promise<void> {
+  for (let attempt = 0; attempt < 200; attempt += 1) {
+    const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
+      SELECT COUNT(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'
+    `;
+    if (waiting >= count) return;
+    await sleep(50);
+  }
+  throw new Error(`There were never ${count} transactions waiting`);
 }
 
 const bookingOf = (id: string, person: Account) => send("get", `/api/bookings/${id}`, person);
@@ -271,16 +304,7 @@ describe("the booking for a returned ticket", { timeout: 60_000 }, () => {
 
   it("cannot exist next to another unpaid booking for the event", async () => {
     const { id, seatIds, offerId, person } = await createOffer();
-    // The fan's seats go back on sale, so there is something else to pick
-    const fanSeats = seatIds.slice(2);
-    await prisma.bookingSeat.updateMany({
-      where: { seatId: { in: fanSeats } },
-      data: { active: false },
-    });
-    await prisma.seat.updateMany({
-      where: { id: { in: fanSeats } },
-      data: { status: "AVAILABLE", currentBookingId: null },
-    });
+    const fanSeats = await freeFanSeats(seatIds);
     const hold = () =>
       call("post", `/api/events/${id}/holds`, person).send({ seatIds: [fanSeats[0]] });
 
@@ -295,6 +319,35 @@ describe("the booking for a returned ticket", { timeout: 60_000 }, () => {
     // Even if the job has not closed the offer yet
     await runOut(offerId);
     expect((await hold()).status).toBe(201);
+  });
+
+  it("does not free the seat of an old hold that is being paid at this moment", async () => {
+    const { id, seatIds, offerId, person } = await createOffer();
+    const [seatId] = await freeFanSeats(seatIds);
+    const oldBookingId = await holdSeats(person.authorization, id, [seatId]);
+    const payment = await payAtProvider(oldBookingId, person);
+    const past = new Date(Date.now() - MINUTE);
+    await prisma.booking.update({ where: { id: oldBookingId }, data: { expiresAt: past } });
+    await prisma.seat.update({ where: { id: seatId }, data: { holdExpiresAt: past } });
+
+    // While we keep the booking locked, the payment has the seat and waits for the booking.
+    // Accepting the offer then sees an unpaid booking, and waits for the seat.
+    const { settling, reserving } = await prisma.$transaction(
+      async (tx) => {
+        await bookingsRepository.lockBookings(tx, [oldBookingId]);
+        const settling = report(payment);
+        await untilWaiting(1);
+        const reserving = reserve(offerId, person).then((res) => res);
+        await untilWaiting(2);
+        return { settling, reserving };
+      },
+      { timeout: 30_000 },
+    );
+    await settling;
+
+    expect((await reserving).status).toBe(201);
+    expect(await ownerOf(seatId)).toBe(person.id);
+    expect((await bookingOf(oldBookingId, person)).status).toBe("CONFIRMED");
   });
 
   it("lets the ticket go to the next person when it is released", async () => {

@@ -212,7 +212,7 @@ This stops people gaining from speed or repeated requests. It does not stop some
 ### Returning a ticket
 
 1. The owner lists the ticket before a cutoff. They still own it until it sells.
-2. The first person on the waitlist gets a 10-minute offer. If they do not pay, it moves to the next person and they lose their place. If they say no, they keep it.
+2. The first person on the waitlist gets a 10-minute offer. If they do not pay, it moves to the next person and they lose their place. If they say no, or our email never reached them in time, they keep it.
 3. Once the new buyer has paid, one transaction cancels the old ticket and issues a new one. Only then is the seller refunded.
 4. If nobody buys it before the cutoff, the seller keeps a valid ticket.
 
@@ -306,7 +306,7 @@ Replace `[X]` only with a measured number.
 | Final name | Keep FairSeat for now |
 | Currency | INR |
 | Tickets per person per event | 5 |
-| Hold limit | 3 unpaid holds per person per event in 30 minutes |
+| Hold limit | 3 unpaid holds per person per event in an hour |
 | Return cutoff | 24 hours before the event |
 | Who can return a shared ticket | Only the original buyer, since refunds go to their card. The friend must share it back first. |
 | Hosting | Decide after stage 4 |

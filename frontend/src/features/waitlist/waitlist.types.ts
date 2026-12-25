@@ -16,7 +16,7 @@ export interface ReturnOffer {
 
 /** Where the signed-in user stands on the waitlist of an event. Dates arrive as ISO strings. */
 export interface WaitlistPlace {
-  /** MISSED means that they let an offer run out, which costs them their place. */
+  /** MISSED means that they knew about an offer and let it run out, which costs their place. */
   status: "NOT_JOINED" | "WAITING" | "LEFT" | "MISSED";
   /** Only set while waiting. */
   peopleAhead: number | null;

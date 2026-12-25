@@ -140,6 +140,9 @@ export class BookingsService {
     if (previous.expiresAt > (await bookingsRepository.readClock(tx))) {
       throw activeHoldError(previous.id);
     }
+    // A late payment may have been settled while we waited for the seats. Then they are sold.
+    const [{ status }] = await bookingsRepository.lockBookings(tx, [previous.id]);
+    if (status !== "PENDING") return [];
 
     const ownSeats = seats.filter((seat) => seat.currentBookingId === previous.id);
     if (ownSeats.length > 0) await bookingsRepository.releaseExpired(tx, ownSeats);

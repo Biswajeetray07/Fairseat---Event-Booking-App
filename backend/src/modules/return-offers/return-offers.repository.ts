@@ -5,7 +5,7 @@ import {
 } from "../../generated/prisma/client.js";
 import { prisma } from "../../lib/prisma.js";
 import { CLOSES_BEFORE_EVENT_MS } from "../ticket-returns/ticket-returns.schedule.js";
-import { OFFER_LIFETIME_MS, RETURN_BATCH_SIZE } from "./return-offers.constants.js";
+import { FAIR_NOTICE_MS, OFFER_LIFETIME_MS, RETURN_BATCH_SIZE } from "./return-offers.constants.js";
 
 type Tx = Prisma.TransactionClient;
 
@@ -124,8 +124,9 @@ export class ReturnOffersRepository {
 
   /**
    * Ends the offers that ran out. Whoever let one run out loses their place, because the next
-   * ticket would most likely wait 10 minutes for them again. One statement does all of it, so a
-   * crash cannot leave it half done.
+   * ticket would most likely wait 10 minutes for them again. They keep it if they did not react
+   * and our email was late or never went out. One statement does all of it, so a crash cannot
+   * leave it half done.
    */
   async closeExpired(): Promise<void> {
     await prisma.$executeRaw`
@@ -139,7 +140,7 @@ export class ReturnOffersRepository {
         SET status = 'EXPIRED', "closedAt" = clock_timestamp()
         FROM due
         WHERE o.id = due.id
-        RETURNING o."entryId", o."bookingId"
+        RETURNING o.id, o."entryId", o."bookingId", o."expiresAt"
       ), unpaid AS (
         UPDATE bookings b
         SET status = 'EXPIRED', "updatedAt" = clock_timestamp()
@@ -150,6 +151,15 @@ export class ReturnOffersRepository {
       SET status = 'MISSED'
       FROM ended
       WHERE w.id = ended."entryId" AND w.status = 'WAITING'
+        AND (
+          ended."bookingId" IS NOT NULL
+          OR EXISTS (
+            SELECT 1 FROM outbox_emails e
+            WHERE e.kind = 'TICKET_OFFER' AND e."subjectId" = ended.id AND e.status = 'SENT'
+              AND e."closedAt" <= ended."expiresAt"
+                - ${FAIR_NOTICE_MS / 1000}::int * interval '1 second'
+          )
+        )
     `;
   }
 
@@ -166,7 +176,9 @@ export class ReturnOffersRepository {
   }
 
   /**
-   * Offers the ticket to whoever has waited longest. Checks everything again, because it may have
+   * Offers the ticket to whoever has waited longest. Someone who missed it because our email did
+   * not reach them comes after the others, or one person could block it for as long as no email
+   * goes out. Checks everything again, because it may have
    * changed since findFree. The caller must hold the locks on the event and on the ticket.
    * Returns the offer's ID, or null if there is nothing to offer or nobody to offer it to.
    */
@@ -178,7 +190,11 @@ export class ReturnOffersRepository {
       FROM ${RETURNS}
       JOIN waitlist_entries w ON ${CAN_GET_IT}
       WHERE r.id = ${returnId} AND ${IS_FREE}
-      ORDER BY w."joinedAt", w.id
+      ORDER BY (
+          SELECT COUNT(*) FROM return_offers o
+          WHERE o."entryId" = w.id AND o."returnId" = r.id
+            AND o.status = 'EXPIRED' AND o."createdAt" >= w."joinedAt"
+        ), w."joinedAt", w.id
       LIMIT 1
       RETURNING id
     `;

@@ -287,7 +287,7 @@ The `leases` table has a row that says which server leads and until when (`src/l
 | `SEAT_TAKEN` | 409 | At least one of the seats is held or sold. `details` lists which. |
 | `ACTIVE_HOLD_EXISTS` | 409 | This person is already holding other seats for the event. `details` has the booking ID. |
 | `TICKET_LIMIT` | 422 | More tickets than one person can have for the event, counting the ones they already bought |
-| `HOLD_LIMIT` | 429 | 3 unpaid holds for the event in 30 minutes. `Retry-After` says how long to wait. |
+| `HOLD_LIMIT` | 429 | 3 unpaid holds for the event in an hour. `Retry-After` says how long to wait. |
 | `SALE_NOT_OPEN` | 403 | Sales have not opened yet |
 | `SALE_CLOSED` | 403 | The event has already started |
 | `BOOKING_CONFIRMED` | 409 | A paid booking cannot be released |
@@ -419,6 +419,7 @@ A job on every server hands out the tickets every 5 seconds:
 
 - **One person at a time has 10 minutes to buy it.** The ticket goes to whoever has waited longest. It skips the seller, people who said no to this ticket, and people who already have as many tickets as the event allows.
 - **Saying no keeps your place. Letting the time run out does not.** Otherwise someone who is not looking would hold up every returned ticket for 10 minutes. They can join again at the back.
+- **Nobody loses their place because of our email.** If it never went out, or with less than 5 minutes left, a missed offer costs nothing. The ticket is offered to the others first, so it does not wait for the same person again and again.
 - **No leader is needed.** A server locks the event while it hands out one of its tickets, and other servers skip that event in the meantime. If a server crashes, the lock ends with its transaction, and the next server carries on. Two unique indexes are the last line of defence: one open offer per ticket, and one per person.
 - **The time ends on its own.** An offer stops counting at `expiresAt`, even if no job is running at that moment.
 - **The seller cannot take the ticket back while someone can buy it.** Taking it back and handing it out both lock the ticket, so only one of them works.
