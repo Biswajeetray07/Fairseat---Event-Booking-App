@@ -1,7 +1,12 @@
 import { prisma } from "../../lib/prisma.js";
-import { Prisma, type Role } from "../../generated/prisma/client.js";
+import { Prisma, type Role, type Session } from "../../generated/prisma/client.js";
+import { emailsRepository } from "../emails/emails.repository.js";
 import {
-  OTP_RESEND_COOLDOWN_MS,
+  codeEmailCooldownMs,
+  DAY_MS,
+  HOUR_MS,
+  PASSWORD_RESET_CODE_TTL_MS,
+  PASSWORD_RESET_GUESSES_PER_DAY,
   REGISTRATION_CODE_TTL_MS,
   REGISTRATION_TTL_MS,
 } from "./auth.constants.js";
@@ -14,15 +19,13 @@ export type OtpUnavailableReason = "NOT_FOUND" | "CONSUMED" | "EXHAUSTED" | "EXP
  */
 export type OtpAttemptClaimResult = { status: "CLAIMED" } | { status: OtpUnavailableReason };
 
-/**
- * Outcome of issuing an OTP.
- * - ISSUED: a fresh record with a full attempt budget was created.
- * - ROTATED: the active record received a new code; its attempt count was preserved.
- * - LOCKED: the active record has exhausted its attempts; no new code until it expires.
- * - COOLDOWN: the active code was emailed less than OTP_RESEND_COOLDOWN_MS ago; nothing
- *   changes and nothing should be sent (SEC-01: stops inbox flooding).
- */
-export type OtpIssueResult = { status: "ISSUED" | "ROTATED" | "LOCKED" | "COOLDOWN" };
+interface NewSession {
+  userId: string;
+  tokenHash: string;
+  userAgent?: string | null;
+  ipAddress?: string | null;
+  expiresAt: Date;
+}
 
 /**
  * Deletes the sessions instead of marking them as revoked. A revoked session means that its token
@@ -32,6 +35,25 @@ export type OtpIssueResult = { status: "ISSUED" | "ROTATED" | "LOCKED" | "COOLDO
  */
 async function endAllSessions(tx: Prisma.TransactionClient, userId: string): Promise<void> {
   await tx.session.deleteMany({ where: { userId } });
+}
+
+/** Also ends every sign-in, makes open reset codes useless, and tells the owner by email. */
+async function setPassword(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  passwordHash: string,
+): Promise<void> {
+  const { tokenVersion } = await tx.user.update({
+    where: { id: userId },
+    data: { passwordHash, tokenVersion: { increment: 1 } },
+    select: { tokenVersion: true },
+  });
+  await endAllSessions(tx, userId);
+  await tx.passwordReset.updateMany({
+    where: { userId, consumedAt: null },
+    data: { consumedAt: new Date() },
+  });
+  await emailsRepository.enqueue(tx, "PASSWORD_CHANGED", `${userId}:${tokenVersion}`);
 }
 
 // ─── Pending registrations ───────────────────────────────────────────────────
@@ -44,10 +66,15 @@ export interface PendingRegistrationContact {
 }
 
 export type CreatePendingRegistrationResult =
-  | { status: "CREATED"; registration: PendingRegistrationContact }
+  | {
+      status: "CREATED";
+      registration: PendingRegistrationContact;
+      /** When the next email with a code may be sent. */
+      resendAfterMs: number;
+    }
   /** A verified account already uses this email. */
   | { status: "ACCOUNT_EXISTS" }
-  /** A code went to this email less than OTP_RESEND_COOLDOWN_MS ago (any sign-up for it). */
+  /** A code went to this email a moment ago (any sign-up for it). */
   | { status: "COOLDOWN"; retryAfterMs: number };
 
 export type RotateRegistrationCodeResult =
@@ -56,12 +83,13 @@ export type RotateRegistrationCodeResult =
       status: "ROTATED";
       registration: PendingRegistrationContact;
       codeExpiresAt: Date;
+      resendAfterMs: number;
     }
   /** No live sign-up for this token (never existed, expired, or already completed). */
   | { status: "NOT_FOUND" }
   /** The active code used up its attempts; a new one only after it expires. */
   | { status: "LOCKED"; retryAfterMs: number }
-  /** The current code was emailed less than OTP_RESEND_COOLDOWN_MS ago. */
+  /** A code went to this email a moment ago (any sign-up for it). */
   | { status: "COOLDOWN"; retryAfterMs: number };
 
 export type CompleteRegistrationResult =
@@ -85,51 +113,22 @@ async function lockRegistrationEmail(tx: Prisma.TransactionClient, email: string
 }
 
 /**
- * Decides what happens to an active (unconsumed, unexpired) code on reissue, before any
- * write: LOCKED when its attempts are used up, COOLDOWN when it was sent too recently,
- * otherwise null (rotate it). Callers hold the per-user row lock, so issuance cannot race
- * itself; attempt claims do not take that lock, so the rotation stays conditional too.
+ * SEC-01: how long this address has to wait for the next email with a code, and the wait after
+ * that one. Counts every live sign-up for the address, because anyone can start another one.
+ * Callers hold the lock on the email.
  */
-function classifyActiveOtpForReissue(
-  active: { attempts: number; maxAttempts: number; sentAt: Date },
-  now: Date,
-): "LOCKED" | "COOLDOWN" | null {
-  if (active.attempts >= active.maxAttempts) return "LOCKED";
-  if (now.getTime() - active.sentAt.getTime() < OTP_RESEND_COOLDOWN_MS) return "COOLDOWN";
-  return null;
+async function signUpEmailCooldown(tx: Prisma.TransactionClient, email: string, now: Date) {
+  const recent = await tx.pendingRegistration.findMany({
+    where: { email, expiresAt: { gt: now }, sentAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+    select: { sentAt: true, emailsSent: true },
+  });
+  const sent = recent.reduce((total, { emailsSent }) => total + emailsSent, 0);
+  const lastSentAt = Math.max(0, ...recent.map(({ sentAt }) => sentAt.getTime()));
+  return {
+    waitMs: Math.max(0, lastSentAt + codeEmailCooldownMs(sent) - now.getTime()),
+    waitAfterNextMs: codeEmailCooldownMs(sent + 1),
+  };
 }
-
-const ACTIVE_OTP_REISSUE_SELECT = {
-  id: true,
-  attempts: true,
-  maxAttempts: true,
-  sentAt: true,
-} as const;
-
-function classifyUnavailableOtp(
-  record: {
-    consumedAt: Date | null;
-    attempts: number;
-    maxAttempts: number;
-    expiresAt: Date;
-  } | null,
-  now: Date,
-): OtpUnavailableReason {
-  if (!record) return "NOT_FOUND";
-  if (record.consumedAt !== null) return "CONSUMED";
-  if (record.attempts >= record.maxAttempts) return "EXHAUSTED";
-  if (record.expiresAt <= now) return "EXPIRED";
-  // The conditional update matched nothing, yet the row now looks claimable: its state
-  // changed underneath us. Refuse (generic) rather than grant an unaccounted attempt.
-  return "NOT_FOUND";
-}
-
-const OTP_STATE_SELECT = {
-  consumedAt: true,
-  attempts: true,
-  maxAttempts: true,
-  expiresAt: true,
-} as const;
 
 export class AuthRepository {
   /**
@@ -147,8 +146,8 @@ export class AuthRepository {
    * Starts a sign-up: stores the email, password hash, name and the first code under the
    * browser's token hash. Serialized per email.
    * - A verified account already uses the email: ACCOUNT_EXISTS, nothing stored.
-   * - A code was emailed for this email (by any live sign-up) less than
-   *   OTP_RESEND_COOLDOWN_MS ago: COOLDOWN, nothing stored (SEC-01: stops inbox flooding).
+   * - A code was emailed for this email (by any live sign-up) a moment ago: COOLDOWN, nothing
+   *   stored (SEC-01: stops inbox flooding).
    * - Otherwise CREATED. An account created before verification existed (unverified user
    *   row) does not block a sign-up; completing it upgrades that row.
    */
@@ -172,17 +171,8 @@ export class AuthRepository {
         });
         if (verified) return { status: "ACCOUNT_EXISTS" };
 
-        const lastSent = await tx.pendingRegistration.findFirst({
-          where: { email: data.email, expiresAt: { gt: now } },
-          orderBy: { sentAt: "desc" },
-          select: { sentAt: true },
-        });
-        if (lastSent) {
-          const elapsed = now.getTime() - lastSent.sentAt.getTime();
-          if (elapsed < OTP_RESEND_COOLDOWN_MS) {
-            return { status: "COOLDOWN", retryAfterMs: OTP_RESEND_COOLDOWN_MS - elapsed };
-          }
-        }
+        const { waitMs, waitAfterNextMs } = await signUpEmailCooldown(tx, data.email, now);
+        if (waitMs > 0) return { status: "COOLDOWN", retryAfterMs: waitMs };
 
         const registration = await tx.pendingRegistration.create({
           data: {
@@ -199,7 +189,7 @@ export class AuthRepository {
           select: { id: true, email: true, name: true },
         });
 
-        return { status: "CREATED", registration };
+        return { status: "CREATED", registration, resendAfterMs: waitAfterNextMs };
       },
       { maxWait: 10000, timeout: 15000 },
     );
@@ -248,11 +238,12 @@ export class AuthRepository {
   /**
    * "Resend code" for the sign-up behind `tokenHash`, with the same rules as other codes:
    * - still-active code with its attempts used up: LOCKED until it expires;
-   * - current code emailed less than OTP_RESEND_COOLDOWN_MS ago: COOLDOWN;
+   * - a code was emailed to this address a moment ago, by any sign-up for it: COOLDOWN;
    * - otherwise the code is replaced (ROTATED). Its attempt count is kept while the old code
    *   was still active, so resending never resets the guessing budget; an expired code is
    *   replaced with a full budget.
-   * The new code never outlives the sign-up itself. Serialized per sign-up (row lock).
+   * The new code never outlives the sign-up itself. Serialized per email, like starting and
+   * finishing a sign-up.
    */
   async rotatePendingRegistrationCode(
     tokenHash: string,
@@ -260,10 +251,18 @@ export class AuthRepository {
   ): Promise<RotateRegistrationCodeResult> {
     return prisma.$transaction(
       async (tx): Promise<RotateRegistrationCodeResult> => {
+        const signUp = await tx.pendingRegistration.findUnique({
+          where: { tokenHash },
+          select: { email: true },
+        });
+        if (!signUp) return { status: "NOT_FOUND" };
+        await lockRegistrationEmail(tx, signUp.email);
+
+        // Also locks the row, because checking a code does not take the lock on the email
         const locked = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM "pending_registrations" WHERE "tokenHash" = ${tokenHash} FOR UPDATE`;
         if (locked.length === 0) return { status: "NOT_FOUND" };
-        // Taken after the row lock, so a resend that waited sees the one before it as "just sent"
+        // Taken after the locks, so a resend that waited sees the one before it as "just sent"
         const now = new Date();
 
         const current = await tx.pendingRegistration.findUnique({
@@ -275,7 +274,6 @@ export class AuthRepository {
             codeExpiresAt: true,
             attempts: true,
             maxAttempts: true,
-            sentAt: true,
             expiresAt: true,
           },
         });
@@ -289,10 +287,8 @@ export class AuthRepository {
           };
         }
 
-        const elapsed = now.getTime() - current.sentAt.getTime();
-        if (elapsed < OTP_RESEND_COOLDOWN_MS) {
-          return { status: "COOLDOWN", retryAfterMs: OTP_RESEND_COOLDOWN_MS - elapsed };
-        }
+        const { waitMs, waitAfterNextMs } = await signUpEmailCooldown(tx, current.email, now);
+        if (waitMs > 0) return { status: "COOLDOWN", retryAfterMs: waitMs };
 
         const codeExpiresAt = new Date(
           Math.min(now.getTime() + REGISTRATION_CODE_TTL_MS, current.expiresAt.getTime()),
@@ -304,6 +300,7 @@ export class AuthRepository {
             otpHash,
             codeExpiresAt,
             sentAt: now,
+            emailsSent: { increment: 1 },
             ...(codeActive ? {} : { attempts: 0 }),
           },
         });
@@ -312,6 +309,7 @@ export class AuthRepository {
           status: "ROTATED",
           registration: { id: current.id, email: current.email, name: current.name },
           codeExpiresAt,
+          resendAfterMs: waitAfterNextMs,
         };
       },
       { maxWait: 10000, timeout: 15000 },
@@ -417,23 +415,18 @@ export class AuthRepository {
   // ─── Sessions ──────────────────────────────────────────────────────────────
 
   /**
-   * Creates a new user session with the hashed refresh token and client metadata.
+   * Creates a session, but only if the password is still the one that was checked. Otherwise
+   * someone who signs in with the old password during a password change would stay signed in.
+   * Returns null in that case.
    */
-  async createSession(data: {
-    userId: string;
-    tokenHash: string;
-    userAgent?: string | null;
-    ipAddress?: string | null;
-    expiresAt: Date;
-  }) {
-    return prisma.session.create({
-      data: {
-        userId: data.userId,
-        tokenHash: data.tokenHash,
-        userAgent: data.userAgent,
-        ipAddress: data.ipAddress,
-        expiresAt: data.expiresAt,
-      },
+  async createSession(data: NewSession, checkedPasswordHash: string): Promise<Session | null> {
+    return prisma.$transaction(async (tx) => {
+      // Waits for a password change that is running right now, see rotateSession
+      const [user] = await tx.$queryRaw<{ passwordHash: string }[]>`
+        SELECT "passwordHash" FROM "users" WHERE id = ${data.userId} FOR SHARE`;
+      if (user?.passwordHash !== checkedPasswordHash) return null;
+
+      return tx.session.create({ data });
     });
   }
 
@@ -447,60 +440,37 @@ export class AuthRepository {
     });
   }
 
+  /** The session that took the place of this one. */
+  async findNextSession(sessionId: string): Promise<Session | null> {
+    return prisma.session.findUnique({ where: { replacesId: sessionId } });
+  }
+
   /**
-   * Concurrency-safe session rotation.
-   * Atomically revokes the old session ONLY IF it has not yet been revoked (revokedAt: null).
-   * If two requests attempt to rotate the same token concurrently, exactly ONE gets the session.
-   * The other gets nothing back and returns null (preventing duplicate rotation).
-   * The new session keeps the device ID, so the account page shows one entry per device.
+   * Replaces a session with a new one for the same device, so the account page shows one entry per
+   * device. Returns null if it was already replaced or its sign-in was ended. If two requests try
+   * this at the same moment, only one of them succeeds.
+   * `wasLost` means that the device never received the token of the old session.
    */
   async rotateSession(
     oldSessionId: string,
-    newSessionData: {
-      userId: string;
-      tokenHash: string;
-      userAgent?: string | null;
-      ipAddress?: string | null;
-      expiresAt: Date;
-    },
-  ) {
+    next: NewSession & { createdAt: Date },
+    { wasLost }: { wasLost: boolean },
+  ): Promise<Session | null> {
     return prisma.$transaction(async (tx) => {
-      const now = new Date();
-
       // Ending sign-ins changes the user's row first, so it cannot run at the same time as this.
       // Otherwise it could miss the session created below, and the device would stay signed in.
-      await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${newSessionData.userId} FOR SHARE`;
+      await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${next.userId} FOR SHARE`;
 
-      // Atomic claim: only succeeds if revokedAt is currently null
-      const [claimed] = await tx.session.updateManyAndReturn({
-        where: {
-          id: oldSessionId,
-          revokedAt: null,
-        },
-        data: {
-          revokedAt: now,
-        },
+      const [replaced] = await tx.session.updateManyAndReturn({
+        where: { id: oldSessionId, revokedAt: null },
+        data: { revokedAt: next.createdAt, lostAt: wasLost ? next.createdAt : null },
         select: { deviceId: true },
       });
+      if (!replaced) return null;
 
-      // A concurrent request already rotated this session, or its sign-in was ended
-      if (!claimed) {
-        return null;
-      }
-
-      // Create the fresh rotated session record
-      const newSession = await tx.session.create({
-        data: {
-          userId: newSessionData.userId,
-          deviceId: claimed.deviceId,
-          tokenHash: newSessionData.tokenHash,
-          userAgent: newSessionData.userAgent,
-          ipAddress: newSessionData.ipAddress,
-          expiresAt: newSessionData.expiresAt,
-        },
+      return tx.session.create({
+        data: { ...next, deviceId: replaced.deviceId, replacesId: oldSessionId },
       });
-
-      return newSession;
     });
   }
 
@@ -519,176 +489,120 @@ export class AuthRepository {
   }
 
   /**
-   * Revokes a single session by its token hash (used for single-device logout).
-   * Idempotent: only updates if revokedAt is currently null.
+   * Signs out the device that has this token. Deletes all of its sessions, for the same reason as
+   * endAllSessions: a device whose sign-out worked but whose answer got lost is no thief.
    */
-  async revokeSessionByTokenHash(tokenHash: string) {
-    return prisma.session.updateMany({
-      where: {
-        tokenHash,
-        revokedAt: null,
-      },
-      data: {
-        revokedAt: new Date(),
-      },
+  async endDeviceSessions(tokenHash: string): Promise<void> {
+    await prisma.$transaction(async (tx) => {
+      const session = await tx.session.findUnique({
+        where: { tokenHash },
+        select: { userId: true, deviceId: true },
+      });
+      if (!session) return;
+
+      // Waits for another tab that is renewing the sign-in right now, see rotateSession
+      await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${session.userId} FOR UPDATE`;
+      await tx.session.deleteMany({
+        where: { userId: session.userId, deviceId: session.deviceId },
+      });
     });
   }
 
   // ─── Password reset ────────────────────────────────────────────────────────
 
   /**
-   * Issues a password reset OTP without resetting an active attempt budget.
-   * Serialized per user; refuse while the active code is exhausted (LOCKED) or was emailed
-   * too recently (COOLDOWN), otherwise rotate it in place (ROTATED); with no active code,
-   * invalidate stale codes and create a fresh record (ISSUED).
+   * Saves that a browser asked for a reset code. Every browser gets its own token and its own
+   * guesses, so a stranger who guesses wrong does not use up the guesses of the owner.
+   *
+   * If the last code was emailed a moment ago, this browser shares it and no email is sent
+   * (SEC-01). So the newest code in the inbox works in every browser that asked, no matter who
+   * asked first.
    */
-  async issuePasswordResetOtp(
+  async createPasswordReset(
     userId: string,
-    data: {
-      otpHash: string;
-      expiresAt: Date;
-    },
-  ): Promise<OtpIssueResult> {
+    data: { tokenHash: string; otpHash: string },
+  ): Promise<{ isNewCode: boolean }> {
     return prisma.$transaction(
       async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
         const now = new Date();
 
-        await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
-
-        const active = await tx.passwordReset.findFirst({
-          where: { userId, consumedAt: null, expiresAt: { gt: now } },
-          orderBy: { createdAt: "desc" },
-          select: ACTIVE_OTP_REISSUE_SELECT,
+        // Browsers that share a code also share the time it was sent
+        const recent = await tx.passwordReset.findMany({
+          where: { userId, sentAt: { gt: new Date(now.getTime() - HOUR_MS) } },
+          distinct: ["sentAt"],
+          select: { sentAt: true },
         });
-
-        if (active) {
-          const refused = classifyActiveOtpForReissue(active, now);
-          if (refused) return { status: refused };
-
-          const rotated = await tx.passwordReset.updateMany({
-            where: {
-              id: active.id,
-              consumedAt: null,
-              attempts: { lt: tx.passwordReset.fields.maxAttempts },
-            },
-            data: { otpHash: data.otpHash, expiresAt: data.expiresAt, sentAt: now },
-          });
-          return { status: rotated.count === 1 ? "ROTATED" : "LOCKED" };
-        }
-
-        await tx.passwordReset.updateMany({
-          where: { userId, consumedAt: null },
-          data: { consumedAt: now },
-        });
-
-        await tx.passwordReset.create({
-          data: {
+        const current = await tx.passwordReset.findFirst({
+          where: {
             userId,
-            otpHash: data.otpHash,
-            expiresAt: data.expiresAt,
-            // Same (application) clock as the cooldown comparison and expiresAt
-            sentAt: now,
+            consumedAt: null,
+            expiresAt: { gt: now },
+            sentAt: { gt: new Date(now.getTime() - codeEmailCooldownMs(recent.length)) },
           },
+          orderBy: { sentAt: "desc" },
+          select: { otpHash: true, sentAt: true, expiresAt: true },
         });
 
-        return { status: "ISSUED" };
+        const code = current ?? {
+          otpHash: data.otpHash,
+          sentAt: now,
+          expiresAt: new Date(now.getTime() + PASSWORD_RESET_CODE_TTL_MS),
+        };
+        await tx.passwordReset.create({ data: { userId, tokenHash: data.tokenHash, ...code } });
+        return { isNewCode: current === null };
       },
       { maxWait: 10000, timeout: 15000 },
     );
   }
 
-  /**
-   * Finds a user along with their latest unconsumed password reset record.
-   */
-  async findUserWithLatestPasswordReset(email: string) {
-    return prisma.user.findUnique({
-      where: { email },
-      include: {
-        passwordResets: {
-          where: { consumedAt: null },
-          orderBy: { createdAt: "desc" },
-          take: 1,
-        },
-      },
-    });
+  async findPasswordResetByTokenHash(tokenHash: string) {
+    return prisma.passwordReset.findUnique({ where: { tokenHash } });
   }
 
   /**
-   * Atomically reserves one attempt on a password reset OTP before the code is checked.
-   * A single conditional UPDATE (attempts < maxAttempts, unconsumed, unexpired) so
-   * concurrent submissions can never exceed maxAttempts in total.
+   * Counts one guess BEFORE the code is checked. A single conditional UPDATE, so guesses sent at
+   * the same moment can never exceed the limit of this browser. Returns false if there are none
+   * left, for this browser or for the account today, or if the code is used or expired.
    */
-  async claimPasswordResetAttempt(resetId: string): Promise<OtpAttemptClaimResult> {
+  async claimPasswordResetAttempt({ id, userId }: { id: string; userId: string }) {
     const now = new Date();
+
+    const { _sum } = await prisma.passwordReset.aggregate({
+      where: { userId, createdAt: { gt: new Date(now.getTime() - DAY_MS) } },
+      _sum: { attempts: true },
+    });
+    if ((_sum.attempts ?? 0) >= PASSWORD_RESET_GUESSES_PER_DAY) return false;
 
     const claimed = await prisma.passwordReset.updateMany({
       where: {
-        id: resetId,
+        id,
         consumedAt: null,
         expiresAt: { gt: now },
         attempts: { lt: prisma.passwordReset.fields.maxAttempts },
       },
       data: { attempts: { increment: 1 } },
     });
-
-    if (claimed.count === 1) {
-      return { status: "CLAIMED" };
-    }
-
-    const record = await prisma.passwordReset.findUnique({
-      where: { id: resetId },
-      select: OTP_STATE_SELECT,
-    });
-
-    return { status: classifyUnavailableOtp(record, now) };
+    return claimed.count === 1;
   }
 
-  /**
-   * Complete Password Reset Transaction:
-   * 1. Atomically consumes the OTP, matching only an unconsumed, unexpired record whose
-   *    code still equals the submitted one (concurrency defense: count must be 1).
-   * 2. Updates the user's passwordHash.
-   * 3. Ends every sign-in of this user, on all devices.
-   */
+  /** Uses up the code and sets the new password. Returns false if the code was already used. */
   async completePasswordReset(
-    userId: string,
-    resetId: string,
-    otpHash: string,
+    { id, userId }: { id: string; userId: string },
     newPasswordHash: string,
-  ) {
+  ): Promise<boolean> {
     return prisma.$transaction(async (tx) => {
+      // Locked first, so two browsers that finish at the same moment do not block each other
+      await tx.$queryRaw`SELECT id FROM "users" WHERE id = ${userId} FOR UPDATE`;
+
       const now = new Date();
-
-      // 1. Atomically consume the OTP
-      const resetResult = await tx.passwordReset.updateMany({
-        where: {
-          id: resetId,
-          userId,
-          otpHash,
-          consumedAt: null,
-          expiresAt: { gt: now },
-        },
-        data: {
-          consumedAt: now,
-        },
+      const used = await tx.passwordReset.updateMany({
+        where: { id, consumedAt: null, expiresAt: { gt: now } },
+        data: { consumedAt: now },
       });
+      if (used.count !== 1) return false;
 
-      if (resetResult.count !== 1) {
-        return false;
-      }
-
-      // 2. Update user's passwordHash and invalidate all issued access tokens
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          passwordHash: newPasswordHash,
-          tokenVersion: { increment: 1 },
-        },
-      });
-
-      // 3. End every sign-in of this user, on all devices
-      await endAllSessions(tx, userId);
-
+      await setPassword(tx, userId, newPasswordHash);
       return true;
     });
   }
@@ -706,23 +620,9 @@ export class AuthRepository {
     });
   }
 
-  /**
-   * Atomically updates user's passwordHash and ends every sign-in.
-   */
-  async updatePasswordAndRevokeSessions(userId: string, newPasswordHash: string) {
-    return prisma.$transaction(async (tx) => {
-      // 1. Update password hash and invalidate all issued access tokens
-      await tx.user.update({
-        where: { id: userId },
-        data: {
-          passwordHash: newPasswordHash,
-          tokenVersion: { increment: 1 },
-        },
-      });
-
-      // 2. End every sign-in of this user
-      await endAllSessions(tx, userId);
-    });
+  /** See setPassword for everything this changes. */
+  async updatePasswordAndRevokeSessions(userId: string, newPasswordHash: string): Promise<void> {
+    await prisma.$transaction((tx) => setPassword(tx, userId, newPasswordHash));
   }
 
   // ─── Retention cleanup (DATA-07) ───────────────────────────────────────────
@@ -731,7 +631,7 @@ export class AuthRepository {
 
   /**
    * Deletes sessions whose `expiresAt` is before `cutoff`, whether revoked or not.
-   * Safe for reuse detection: refreshSession verifies the refresh JWT's own expiry before
+   * Safe for theft detection: refreshSession verifies the refresh JWT's own expiry before
    * looking up the session, and Session.expiresAt equals that JWT's `exp`, so an expired row
    * can never be used again. Unexpired revoked rows are kept, because reuse detection needs them.
    */
@@ -754,8 +654,8 @@ export class AuthRepository {
   }
 
   /**
-   * Deletes password reset OTP records whose `expiresAt` is before `cutoff`, consumed or not.
-   * Expired records are never read by issuance, attempt, or consumption logic.
+   * Deletes reset codes whose `expiresAt` is before `cutoff`, used or not. The cutoff is a day ago
+   * and not now, because the guesses of the last day still count.
    */
   async deleteExpiredPasswordResets(cutoff: Date): Promise<number> {
     const result = await prisma.passwordReset.deleteMany({

@@ -108,6 +108,8 @@ The validator checks input, and the DTO decides which fields go out. Tests sit n
 
 An error can also have `details` (which fields were wrong) and `code` (a name the web app can check).
 
+Every answer has an `X-Server-Time` header, in milliseconds. The clock of a device can be minutes off, so the web app corrects its countdowns with it.
+
 ## Auth endpoints
 
 | Method and path | What it does |
@@ -116,10 +118,10 @@ An error can also have `details` (which fields were wrong) and `code` (a name th
 | `POST /api/auth/verify` | Checks the code, creates the account and signs in |
 | `POST /api/auth/resend-verification` | Emails a new code |
 | `POST /api/auth/login` | Signs in |
-| `POST /api/auth/refresh` | Swaps the refresh cookie for a new access token |
+| `POST /api/auth/refresh` | Swaps the refresh cookie for a new one and returns `accessToken` and `userId` |
 | `POST /api/auth/logout` | Signs out this device |
-| `POST /api/auth/forgot-password` | Emails a reset code |
-| `POST /api/auth/reset-password` | Sets a new password and signs out every device |
+| `POST /api/auth/forgot-password` | Emails a reset code and returns a `resetToken` |
+| `POST /api/auth/reset-password` | Takes `resetToken`, `otp` and `newPassword`. Sets the password and signs out every device. |
 | `PATCH /api/auth/change-password` | Changes the password and signs out every device |
 | `GET /api/auth/devices` | The devices the account is signed in on, with the one that is asking marked |
 | `DELETE /api/auth/devices/:id` | Signs out one device |
@@ -130,11 +132,20 @@ An error can also have `details` (which fields were wrong) and `code` (a name th
 
 Access tokens last 15 minutes and go in the `Authorization: Bearer` header. The refresh token lasts 7 days, in a cookie that JavaScript cannot read.
 
-- **Every refresh swaps the token for a new one.** If someone uses a token that was already swapped, it may be stolen, and every device is signed out.
+- **Every refresh swaps the token for a new one.** If a token comes back after a newer one was already used, one of the two was probably stolen, and every device is signed out.
+- **Several tabs can refresh at the same moment.** For 60 seconds, the old token gets the same new token again. We only store hashes, so the new token is calculated from the old one and the server's secret, and any server gets the same result.
+- **An answer that gets lost does not sign anyone out,** for example when someone reloads the page at that moment. The browser still has the old token, so it gets the next one, and the token from the lost answer is marked. If that one ever shows up, someone else has it, and every device is signed out.
+- **A stolen token is not always noticed at once.** If a thief uses it first, we find out when the owner's device refreshes the next time.
+- **All tabs of a browser share one cookie.** The web app compares `userId` with the account it shows. If someone signed in with another account in another tab, it loads the page again and does not send the request.
 - **A device keeps the same ID when its token is swapped,** so it stays one entry in the list. Its name comes from what the browser says about itself. That can be made up, so it is a hint and not proof.
 - **Signing out a device works at once.** Its refresh token is deleted, and every access token of the account stops working. The devices that stay signed in fetch a new one without anybody noticing.
 - **A device that is renewing its token at that moment is signed out too.** Both lock the account's row in the database first, so one waits for the other.
 - **A signed-out device that comes back is not taken for a thief.** Its tokens are gone and not marked as swapped, so they do not set off the alarm above.
+- **A reset code only works together with its `resetToken`,** so only in the browser that asked for it. Each token allows 5 guesses, so a stranger who guesses wrong does not use up the owner's guesses.
+- **All browsers together get 100 guesses a day for one account.** There are a million codes, so guessing has a chance of about 1 in 10,000 a day. The price is that a stranger who wastes all 100 blocks password resets for that account until the day is over. Signing in still works.
+- **An email without an account gets the same answer,** with a token that leads nowhere.
+- **One address gets a code at most once a minute,** and after 5 in an hour only every 8 minutes. Whoever asks for a reset in between shares the code from the last email, because it still works.
+- **After every password change, the account gets an email,** so the owner notices if it was someone else.
 
 ## Event endpoints
 
@@ -335,10 +346,13 @@ The page `/demo` in the web app shows a sale selling out in about a minute, with
 
 ### Live seat map
 
-`/seats/stream` uses server-sent events, which a browser reads with `EventSource`. It sends two kinds of messages:
+`/seats/stream` uses server-sent events, which a browser reads with `EventSource`. It sends three kinds of messages:
 
 - `snapshot`, once per connection: `{ serverTime, seats }`, with every seat.
 - `changes`: a list of `{ id, status, holdExpiresAt, version }`.
+- `heartbeat`, every 20 seconds. The waiting room's stream sends it too.
+
+`EventSource` reconnects by itself, but not after an answer like 429 or 503, and it may not notice a connection that died while a laptop slept. So the web app (`frontend/src/lib/live-stream.ts`) opens a new one after a growing wait, and also when it has heard nothing for 60 seconds.
 
 Ignore a change if its `version` is not higher than the one you have, because messages can arrive out of order. Nothing is sent when a hold runs out: show the seat as available once `holdExpiresAt` has passed, counting from `serverTime`.
 
@@ -354,7 +368,18 @@ The map is only for display. Booking always checks the database.
 
 ### Rate limits
 
-Signing in, signing up, and everything that sends or checks an emailed code are limited per address, and per address and account. Every module keeps its limits in its own `*.rate-limits.ts` file. Outside of signing in, they are:
+Signing in, signing up, and everything that sends or checks an emailed code are limited per address, and per address and account. Every module keeps its limits in its own `*.rate-limits.ts` file. For signing in, they are:
+
+| Action | Per address | Per address and account |
+|---|---|---|
+| Signing in | 300 in 15 minutes | 10 in 15 minutes |
+| Starting a sign-up | 200 an hour | 5 an hour |
+| Checking a sign-up code | 300 in 15 minutes | 10 in 15 minutes |
+| Sending a sign-up code again | 200 an hour | 5 an hour |
+| Asking for a reset code | 60 an hour | 5 an hour |
+| Setting a new password with a code | 50 in 15 minutes | 10 in 15 minutes |
+
+Changing the password is limited to 10 in 15 minutes per person, and refreshing to 60 a minute per person. For everything else, they are:
 
 | Action | Limit | Counted per |
 |---|---|---|
@@ -377,7 +402,7 @@ Signing in, signing up, and everything that sends or checks an emailed code are 
 | Changing the name or becoming an organizer | 30 in 15 minutes | person |
 | Signing out other devices | 60 in 15 minutes | person |
 
-Many people can share one address, for example on a campus. That is why buying is counted per person, and why the limit for the seat map is high.
+Many people can share one address, for example on a campus. That is why buying is counted per person, and why the limits per address are high. An IPv6 connection usually gets a whole block of addresses, so all addresses in one /64 block count as one.
 
 - **All API servers share one count in Redis.** Adding one and reading the result is a single step there, so requests that arrive at the same moment cannot slip through.
 - **Without Redis, every server counts for itself.** Three servers then allow up to three times as much, but the limits are never off. If Redis restarts empty, the counts start again.
@@ -474,6 +499,7 @@ Some work has nobody waiting for it: emails, refunds, asking the payment provide
 | `TICKET_OFFER` | A returned ticket is offered to someone on the waitlist |
 | `TICKET_SOLD` | A returned ticket is sold, and the seller gets their money back |
 | `PAYMENT_REFUNDED` | Someone paid, but could not have the seats |
+| `PASSWORD_CHANGED` | The password was changed or reset |
 
 **Why PostgreSQL and not a queue like BullMQ:** the row has to be saved together with the sale, so it has to be in the same database. A queue in Redis would come on top of the outbox and not in place of it. Our Redis also keeps nothing on disk and drops old entries when it is full. That suits a cache, but a queue would lose emails. For many thousands of jobs a second, a separate queue would be worth it.
 
@@ -505,7 +531,7 @@ To use Stripe, install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and 
 ### How every payment ends in tickets or a refund
 
 1. The web app asks for a checkout page with a random `Idempotency-Key`. Sending the same key again returns the same answer, and a booking never has more than one payment.
-2. The buyer pays on the provider's page. Coming back from that page proves nothing.
+2. The buyer pays on the provider's page. Coming back from that page proves nothing. After paying, the address has `?checkout=done`, which only changes what the page says while it waits for step 3. The page can be opened until `payBefore`, a minute before the hold runs out.
 3. The provider sends a signed webhook. In one transaction we save its ID, lock the seats, and then either confirm the booking and create the tickets, or save a refund for the full amount. For a [returned ticket](#returning-a-ticket-and-the-waitlist), it locks the ticket and the offer first. A webhook with an ID we already have is ignored.
 4. When the hold runs out or the buyer releases the seats, the provider's page is closed, so nobody pays for seats they no longer have.
 5. Someone can still pay in the seconds before the page closes. They get tickets if nobody else has taken the seats, and a refund if somebody has or if they had released them.

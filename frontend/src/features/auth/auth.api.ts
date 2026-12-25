@@ -2,16 +2,13 @@ import { api } from "../../lib/api";
 import type {
   CodeTimers,
   CurrentUser,
+  PasswordResetStarted,
   ResetPasswordInput,
+  SignedIn,
   SignInInput,
   SignUpInput,
   SignUpStarted,
 } from "./auth.types";
-
-/** Signing in also sets the cookie that keeps the visitor signed in. */
-interface SignedIn {
-  accessToken: string;
-}
 
 export function signIn(input: SignInInput): Promise<SignedIn> {
   return api("/api/auth/login", { method: "POST", body: input });
@@ -35,7 +32,7 @@ export function signOut(): Promise<unknown> {
 }
 
 /** Always succeeds, so nobody can find out whether an email has an account. */
-export function requestPasswordReset(email: string): Promise<unknown> {
+export function requestPasswordReset(email: string): Promise<PasswordResetStarted> {
   return api("/api/auth/forgot-password", { method: "POST", body: { email } });
 }
 

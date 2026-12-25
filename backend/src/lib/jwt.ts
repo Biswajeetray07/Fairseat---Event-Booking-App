@@ -42,6 +42,37 @@ export function signRefreshToken({ userId }: { userId: string }): string {
   });
 }
 
+const SECONDS_PER_UNIT = { s: 1, m: 60, h: 60 * 60, d: 24 * 60 * 60 };
+
+const toSeconds = (date: Date) => Math.floor(date.getTime() / 1000);
+
+/** When a refresh token that is signed at this moment expires. */
+export function refreshTokenExpiry(signedAt: Date): Date {
+  // env.ts has already checked the format
+  const lifetime = env.JWT_REFRESH_EXPIRES_IN;
+  const unit = lifetime.at(-1) as keyof typeof SECONDS_PER_UNIT;
+  const seconds = Number.parseInt(lifetime, 10) * SECONDS_PER_UNIT[unit];
+  return new Date((toSeconds(signedAt) + seconds) * 1000);
+}
+
+/**
+ * The refresh token that takes the place of `previous`. The same input always gives the same
+ * token. So if a device asks twice, we can give it the same answer again without storing the
+ * token itself.
+ */
+export function signNextRefreshToken(
+  previous: string,
+  session: { userId: string; createdAt: Date; expiresAt: Date },
+): string {
+  const payload = {
+    userId: session.userId,
+    typ: "refresh",
+    iat: toSeconds(session.createdAt),
+    exp: toSeconds(session.expiresAt),
+  };
+  return jwt.sign(payload, REFRESH_KEY, { algorithm: ALGORITHM, jwtid: hashToken(previous) });
+}
+
 export function verifyAccessToken(token: string): { userId: string; tv: number; exp?: number } {
   const payload = verifyToken(token, ACCESS_KEY, "access");
   return {

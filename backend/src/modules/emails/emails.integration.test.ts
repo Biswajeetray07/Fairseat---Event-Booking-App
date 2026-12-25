@@ -11,6 +11,7 @@ import {
   holdSeats,
   payForBooking,
 } from "../../test/booking-fixtures.js";
+import { authRepository } from "../auth/auth.repository.js";
 import { bookingsRepository } from "../bookings/bookings.repository.js";
 import { returnOffersService } from "../return-offers/return-offers.service.js";
 import { EMAIL_KEPT_MS, EMAIL_MAX_ATTEMPTS } from "./emails.constants.js";
@@ -130,6 +131,22 @@ describe("what people are told", { timeout: 60_000 }, () => {
     const [to, content] = sendMail.mock.calls[0];
     expect(to).toBe(await emailOf(buyer));
     expect(content.text).toContain("Your payment arrived after you had released the seats.");
+  });
+});
+
+describe("a changed password", { timeout: 60_000 }, () => {
+  it("is reported to the owner every time", async () => {
+    const buyer = await newBuyer();
+
+    await authRepository.updatePasswordAndRevokeSessions(buyer.id, "first-hash");
+    await authRepository.updatePasswordAndRevokeSessions(buyer.id, "second-hash");
+    await sendDueEmails();
+
+    expect(sendMail).toHaveBeenCalledTimes(2);
+    const [to, content] = sendMail.mock.calls[0];
+    expect(to).toBe(await emailOf(buyer));
+    expect(content.subject).toBe("Your FairSeat password was changed");
+    expect(content.text).toContain("/forgot-password");
   });
 });
 

@@ -1,3 +1,5 @@
+import { learnServerTime } from "./clock";
+
 /** The built app expects the API at its own address. During development, they run on two ports. */
 const API_URL: string =
   import.meta.env.VITE_API_URL ??
@@ -49,14 +51,16 @@ interface RequestOptions {
 // The access token lasts 15 minutes and lives only in memory, where other sites and browser
 // extensions cannot easily read it. A cookie that JavaScript cannot see gets us a new one.
 
-const REFRESH_RETRY_MS = 400;
-
 let accessToken: string | null = null;
+/** Whose access token that is. */
+let accountId: string | null = null;
 let refreshInProgress: Promise<string | null> | null = null;
 const sessionEndListeners = new Set<() => void>();
+const accountChangeListeners = new Set<() => void>();
 
-export function setAccessToken(token: string | null): void {
+export function setAccessToken(token: string | null, userId: string | null = null): void {
   accessToken = token;
+  accountId = userId;
 }
 
 /** Runs the listener when the server says the visitor is no longer signed in. */
@@ -64,23 +68,37 @@ export function onSessionEnd(listener: () => void): void {
   sessionEndListeners.add(listener);
 }
 
+/**
+ * Runs the listener when it turns out that someone signed in with another account in another tab.
+ * All tabs share one cookie, so this tab would go on with the wrong account.
+ */
+export function onAccountChange(listener: () => void): void {
+  accountChangeListeners.add(listener);
+}
+
+/** Several tabs can do this at the same moment. The server gives all of them the same answer. */
 async function requestNewAccessToken(): Promise<string | null> {
-  for (let attempt = 1; attempt <= 2; attempt += 1) {
-    try {
-      const data = await send<{ accessToken: string }>("/api/auth/refresh", { method: "POST" });
-      accessToken = data.accessToken;
-      return accessToken;
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 401) throw error;
-      // Another tab may have renewed the sign in at the same moment, which makes the server
-      // refuse this request. The browser has that tab's new cookie by now, so try once more.
-      if (attempt === 1) await new Promise((resolve) => setTimeout(resolve, REFRESH_RETRY_MS));
-    }
+  let renewed: { accessToken: string; userId: string };
+  try {
+    renewed = await send("/api/auth/refresh", { method: "POST" });
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    setAccessToken(null);
+    for (const listener of sessionEndListeners) listener();
+    return null;
   }
 
-  accessToken = null;
-  for (const listener of sessionEndListeners) listener();
-  return null;
+  if (accountId !== null && accountId !== renewed.userId) {
+    for (const listener of accountChangeListeners) listener();
+    // What the visitor just did was meant for the account they saw here, so do not send it
+    throw new ApiError(
+      "You signed in with another account in another tab. Reload this page to go on.",
+      409,
+      "ACCOUNT_CHANGED",
+    );
+  }
+  setAccessToken(renewed.accessToken, renewed.userId);
+  return renewed.accessToken;
 }
 
 /** Returns null if the visitor is not signed in. Calls made at the same time share one request. */
@@ -107,6 +125,7 @@ async function send<T>(
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
 
+  const sentAt = Date.now();
   let response: Response;
   try {
     response = await fetch(url, {
@@ -122,6 +141,9 @@ async function send<T>(
     if (signal?.aborted) throw error;
     throw new ApiError("FairSeat could not be reached. Check your connection and try again.", 0);
   }
+
+  const serverTime = Number(response.headers.get("X-Server-Time"));
+  if (serverTime > 0) learnServerTime(serverTime, sentAt, Date.now());
 
   if (isFile && response.ok) return (await response.blob()) as T;
   const answer = (await response.json().catch(() => null)) as ApiResponse<T> | null;

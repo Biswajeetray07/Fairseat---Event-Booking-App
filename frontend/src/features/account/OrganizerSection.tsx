@@ -1,6 +1,5 @@
-import { useState } from "react";
-import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { errorMessage } from "../../lib/api-errors";
 import type { CurrentUser } from "../auth/auth.types";
@@ -10,7 +9,6 @@ import { AccountSection } from "./AccountSection";
 /** Lets a buyer become an organizer. It only goes one way, so it asks before it does it. */
 export function OrganizerSection({ user }: { user: CurrentUser }) {
   const becomeOrganizer = useBecomeOrganizer();
-  const [isAsking, setIsAsking] = useState(false);
 
   if (user.role === "ORGANIZER") {
     return (
@@ -41,37 +39,17 @@ export function OrganizerSection({ user }: { user: CurrentUser }) {
       {becomeOrganizer.isError && (
         <FormMessage tone="error">{errorMessage(becomeOrganizer.error)}</FormMessage>
       )}
-      {isAsking ? (
-        <>
-          <FormMessage tone="info">
-            You keep your bookings and tickets, and you can still buy more. An organizer account
-            cannot be turned back into a buyer account.
-          </FormMessage>
-          {/* "Not now" comes first, so a double click on the button before does no harm */}
-          <div className="flex flex-wrap gap-2">
-            <Button
-              key="cancel"
-              variant="secondary"
-              disabled={becomeOrganizer.isPending}
-              onClick={() => setIsAsking(false)}
-            >
-              Not now
-            </Button>
-            <Button disabled={becomeOrganizer.isPending} onClick={() => becomeOrganizer.mutate()}>
-              {becomeOrganizer.isPending ? "Changing your account" : "Yes, become an organizer"}
-            </Button>
-          </div>
-        </>
-      ) : (
-        <Button
-          key="ask"
-          variant="secondary"
-          className="self-start"
-          onClick={() => setIsAsking(true)}
-        >
-          Become an organizer
-        </Button>
-      )}
+      <div className="flex">
+        <ConfirmButton
+          label="Become an organizer"
+          question="Change your account? You keep your bookings and tickets, and you can still buy more. An organizer account cannot be turned back into a buyer account."
+          confirmLabel="Yes, become an organizer"
+          cancelLabel="Not now"
+          busyLabel="Changing your account"
+          isBusy={becomeOrganizer.isPending}
+          onConfirm={() => becomeOrganizer.mutate()}
+        />
+      </div>
     </AccountSection>
   );
 }

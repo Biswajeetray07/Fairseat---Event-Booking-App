@@ -33,7 +33,7 @@ function DemoContent() {
   const query = useDemo();
   const start = useStartDemo();
   const [clearedRun, setClearedRun] = useState(readClearedRun);
-  const now = useNow();
+  const serverNow = useNow();
 
   if (query.isPending) {
     return (
@@ -69,7 +69,6 @@ function DemoContent() {
   const demo = query.data;
   // The next run started later, so it shows up again by itself
   const run = demo.run?.startedAt === clearedRun ? null : demo.run;
-  const serverNow = now + Date.parse(demo.serverTime) - query.dataUpdatedAt;
   const waitMs = demo.nextStartAt ? Date.parse(demo.nextStartAt) - serverNow : 0;
   const isRunning = run?.isRunning === true;
 

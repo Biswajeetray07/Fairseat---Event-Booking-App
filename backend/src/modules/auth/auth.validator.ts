@@ -37,12 +37,12 @@ export const registerSchema = z.object({
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 /**
- * The token returned by POST /register: 32 random bytes, base64url without padding
- * (always 43 characters). Not trimmed or case-folded: it must match exactly.
+ * The tokens returned by POST /register and /forgot-password: 32 random bytes, base64url without
+ * padding (always 43 characters). Not trimmed or case-folded: they must match exactly.
  */
-const registrationTokenSchema = z
-  .string()
-  .regex(/^[A-Za-z0-9_-]{43}$/, "Invalid registration token");
+const BROWSER_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+const registrationTokenSchema = z.string().regex(BROWSER_TOKEN, "Invalid registration token");
 
 export const resendVerificationSchema = z.object({
   registrationToken: registrationTokenSchema,
@@ -75,7 +75,7 @@ export const forgotPasswordSchema = z.object({
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 
 export const resetPasswordSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Please provide a valid email address"),
+  resetToken: z.string().regex(BROWSER_TOKEN, "Invalid reset token"),
   otp: z
     .string()
     .trim()

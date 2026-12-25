@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { AuthService } from "./auth.service.js";
+import { AuthService, RefreshSessionError, RESET_CODE_REFUSED_MESSAGE } from "./auth.service.js";
 import { authRepository } from "./auth.repository.js";
 import { emailService } from "../../service/email/email.service.js";
 import { logger } from "../../lib/logger.js";
@@ -8,6 +8,7 @@ import { ConflictError, NotFoundError, TooManyRequestsError } from "../../errors
 import {
   signAccessToken,
   signRefreshToken,
+  signNextRefreshToken,
   verifyAccessToken,
   verifyRefreshToken,
   hashToken,
@@ -17,7 +18,11 @@ import { createHash } from "node:crypto";
 import { hashOTP } from "../../lib/otp.js";
 import { comparePassword, hashPassword, PasswordHashInputError } from "../../lib/password.js";
 import bcrypt from "bcryptjs";
-import { BadRequestError, UnauthorizedError } from "../../errors/app.error.js";
+import {
+  BadRequestError,
+  ServiceUnavailableError,
+  UnauthorizedError,
+} from "../../errors/app.error.js";
 import type {
   User,
   Session,
@@ -30,6 +35,7 @@ import type {
 vi.mock("./auth.repository.js", () => ({
   authRepository: {
     findSessionByTokenHash: vi.fn(),
+    findNextSession: vi.fn(),
     revokeAllUserSessions: vi.fn(),
     rotateSession: vi.fn(),
     createSession: vi.fn(),
@@ -39,13 +45,13 @@ vi.mock("./auth.repository.js", () => ({
     claimPendingRegistrationAttempt: vi.fn(),
     rotatePendingRegistrationCode: vi.fn(),
     completePendingRegistration: vi.fn(),
-    issuePasswordResetOtp: vi.fn(),
-    findUserWithLatestPasswordReset: vi.fn(),
+    createPasswordReset: vi.fn(),
+    findPasswordResetByTokenHash: vi.fn(),
     claimPasswordResetAttempt: vi.fn(),
     completePasswordReset: vi.fn(),
     updatePasswordAndRevokeSessions: vi.fn(),
     findUserPasswordHashById: vi.fn(),
-    revokeSessionByTokenHash: vi.fn(),
+    endDeviceSessions: vi.fn(),
   },
 }));
 
@@ -72,6 +78,8 @@ const REGISTRATION_ID = "00000000-0000-4000-8000-000000000003";
 const RESET_ID = "00000000-0000-4000-8000-000000000004";
 /** A well-formed registration token (43 base64url characters). */
 const REGISTRATION_TOKEN = "r".repeat(43);
+/** The same, for a password reset. */
+const RESET_TOKEN = "s".repeat(43);
 const EMAIL = "user@example.com";
 const VALID_OTP = "123456";
 const WRONG_OTP = "654321";
@@ -107,6 +115,8 @@ function makeSession(
     ipAddress: "10.0.0.1",
     expiresAt: new Date(NOW.getTime() + 6 * DAY),
     revokedAt: null,
+    replacesId: null,
+    lostAt: null,
     createdAt: new Date(NOW.getTime() - DAY),
     updatedAt: new Date(NOW.getTime() - DAY),
     ...overrides,
@@ -129,6 +139,7 @@ function makePendingRegistration(
     attempts: 0,
     maxAttempts: 5,
     sentAt: new Date(NOW.getTime() - 5 * MINUTE),
+    emailsSent: 1,
     expiresAt: new Date(NOW.getTime() + 20 * 60 * MINUTE),
     createdAt: new Date(NOW.getTime() - 5 * MINUTE),
     updatedAt: new Date(NOW.getTime() - 5 * MINUTE),
@@ -142,6 +153,7 @@ function arrangeCreatedRegistration(name: string | null = "Test User") {
   mockRepo.createPendingRegistration.mockResolvedValue({
     status: "CREATED",
     registration: { id: REGISTRATION_ID, email: EMAIL, name },
+    resendAfterMs: MINUTE,
   });
 }
 
@@ -151,6 +163,7 @@ function arrangeRotatedCode(codeExpiresAt = new Date(NOW.getTime() + 10 * MINUTE
     status: "ROTATED",
     registration: { id: REGISTRATION_ID, email: EMAIL, name: "Test User" },
     codeExpiresAt,
+    resendAfterMs: MINUTE,
   });
 }
 
@@ -169,6 +182,7 @@ function makeReset(overrides: Partial<PasswordReset> = {}): PasswordReset {
   return {
     id: RESET_ID,
     userId: USER_ID,
+    tokenHash: hashToken(RESET_TOKEN),
     otpHash: hashOTP(VALID_OTP, "password-reset"),
     expiresAt: new Date(NOW.getTime() + 5 * MINUTE),
     attempts: 0,
@@ -179,12 +193,6 @@ function makeReset(overrides: Partial<PasswordReset> = {}): PasswordReset {
     updatedAt: new Date(NOW.getTime() - 5 * MINUTE),
     ...overrides,
   };
-}
-
-function userWithResets(
-  passwordResets: PasswordReset[],
-): User & { passwordResets: PasswordReset[] } {
-  return { ...makeUser(), passwordResets };
 }
 
 /** Signs a refresh token as if it had been issued `ageMs` before NOW. */
@@ -217,14 +225,6 @@ describe("AuthService.refreshSession", () => {
   const META = { userAgent: "new-agent", ipAddress: "10.0.0.2" };
 
   describe("token validation", () => {
-    it("rejects a missing refresh token without touching the database", async () => {
-      await expect(service.refreshSession("")).rejects.toMatchObject({
-        statusCode: 401,
-        message: "Refresh token is required",
-      });
-      expect(mockRepo.findSessionByTokenHash).not.toHaveBeenCalled();
-    });
-
     it("rejects a malformed refresh token without touching the database", async () => {
       await expect(service.refreshSession("not-a-jwt")).rejects.toMatchObject({
         statusCode: 401,
@@ -318,57 +318,125 @@ describe("AuthService.refreshSession", () => {
     });
   });
 
-  describe("reused (already revoked) tokens", () => {
-    it("treats reuse outside the 15s grace window as theft and revokes every session of the user", async () => {
-      const token = issueRefreshToken(MINUTE);
-      mockRepo.findSessionByTokenHash.mockResolvedValue(
-        makeSession(hashToken(token), { revokedAt: new Date(NOW.getTime() - 16 * SECOND) }),
+  describe("a token that was already replaced", () => {
+    const [FIRST_ID, SECOND_ID, THIRD_ID] = ["first-session", "second-session", "third-session"];
+    const ago = (ms: number) => new Date(NOW.getTime() - ms);
+
+    /** A session that took the place of another one, and its token. */
+    function follow(
+      { token, id }: { token: string; id: string },
+      session: Partial<Session> & { id: string; createdAt: Date },
+    ) {
+      const expiresAt = new Date(session.createdAt.getTime() + 7 * DAY);
+      const nextToken = signNextRefreshToken(token, { ...session, userId: USER_ID, expiresAt });
+      const row = makeSession(hashToken(nextToken), { ...session, expiresAt, replacesId: id });
+      return { token: nextToken, id: session.id, row };
+    }
+
+    /** The device sends the token of `first`. */
+    function arrangeChain(first: Session & { user: User }, ...later: Session[]) {
+      mockRepo.findSessionByTokenHash.mockResolvedValue(first);
+      mockRepo.findNextSession.mockImplementation((id) =>
+        Promise.resolve(later.find(({ replacesId }) => replacesId === id) ?? null),
       );
+    }
 
-      await expect(service.refreshSession(token)).rejects.toMatchObject({
-        statusCode: 401,
-        message: expect.stringContaining("Refresh token reuse detected"),
-      });
-      expect(mockRepo.revokeAllUserSessions).toHaveBeenCalledTimes(1);
-      expect(mockRepo.revokeAllUserSessions).toHaveBeenCalledWith(USER_ID);
-      expect(mockRepo.rotateSession).not.toHaveBeenCalled();
-    });
+    it.each([5, 60])(
+      "gives every tab the same new token when they ask within a minute (%i seconds)",
+      async (seconds) => {
+        const token = issueRefreshToken(DAY);
+        const second = follow(
+          { token, id: FIRST_ID },
+          { id: SECOND_ID, createdAt: ago(seconds * SECOND) },
+        );
+        const revokedAt = second.row.createdAt;
+        arrangeChain(makeSession(hashToken(token), { id: FIRST_ID, revokedAt }), second.row);
 
-    it("rejects reuse inside the grace window without revoking the user's other sessions", async () => {
-      const token = issueRefreshToken(MINUTE);
-      mockRepo.findSessionByTokenHash.mockResolvedValue(
-        makeSession(hashToken(token), { revokedAt: new Date(NOW.getTime() - 5 * SECOND) }),
+        const result = await service.refreshSession(token, META);
+
+        expect(result.refreshToken).toBe(second.token);
+        expect(result.refreshTokenExpiresAt).toEqual(second.row.expiresAt);
+        expect(verifyAccessToken(result.accessToken).userId).toBe(USER_ID);
+        expect(mockRepo.rotateSession).not.toHaveBeenCalled();
+        expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
+      },
+    );
+
+    it("keeps a device signed in that never got the answer, no matter how long ago", async () => {
+      const token = issueRefreshToken(2 * DAY);
+      const second = follow({ token, id: FIRST_ID }, { id: SECOND_ID, createdAt: ago(DAY) });
+      arrangeChain(
+        makeSession(hashToken(token), { id: FIRST_ID, revokedAt: ago(DAY) }),
+        second.row,
       );
+      mockRepo.rotateSession.mockResolvedValue(makeSession("third"));
 
-      await expect(service.refreshSession(token)).rejects.toMatchObject({
-        statusCode: 401,
-        message: expect.stringContaining("already refreshed from another request"),
-      });
+      const result = await service.refreshSession(token, META);
+
+      // The token that got lost is marked, so whoever uses it later is caught
+      expect(mockRepo.rotateSession).toHaveBeenCalledWith(
+        SECOND_ID,
+        expect.objectContaining({ tokenHash: hashToken(result.refreshToken) }),
+        { wasLost: true },
+      );
+      expect(result.refreshToken).not.toBe(second.token);
       expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
+    });
+
+    it("gives the same answer to several tabs that come back after a lost answer", async () => {
+      const token = issueRefreshToken(2 * DAY);
+      const second = follow(
+        { token, id: FIRST_ID },
+        { id: SECOND_ID, createdAt: ago(DAY), revokedAt: ago(SECOND), lostAt: ago(SECOND) },
+      );
+      const third = follow(second, { id: THIRD_ID, createdAt: ago(SECOND) });
+      arrangeChain(
+        makeSession(hashToken(token), { id: FIRST_ID, revokedAt: ago(DAY) }),
+        second.row,
+        third.row,
+      );
+
+      const result = await service.refreshSession(token, META);
+
+      expect(result.refreshToken).toBe(third.token);
       expect(mockRepo.rotateSession).not.toHaveBeenCalled();
     });
 
-    it("still treats reuse at exactly 15s as inside the grace window", async () => {
-      const token = issueRefreshToken(MINUTE);
-      mockRepo.findSessionByTokenHash.mockResolvedValue(
-        makeSession(hashToken(token), { revokedAt: new Date(NOW.getTime() - 15 * SECOND) }),
+    it("signs out every device if someone else has used the new token already", async () => {
+      const token = issueRefreshToken(2 * DAY);
+      const second = follow(
+        { token, id: FIRST_ID },
+        { id: SECOND_ID, createdAt: ago(DAY), revokedAt: ago(5 * MINUTE) },
+      );
+      const third = follow(second, { id: THIRD_ID, createdAt: ago(5 * MINUTE) });
+      arrangeChain(
+        makeSession(hashToken(token), { id: FIRST_ID, revokedAt: ago(DAY) }),
+        second.row,
+        third.row,
       );
 
-      await expect(service.refreshSession(token)).rejects.toBeInstanceOf(UnauthorizedError);
+      const result = service.refreshSession(token);
+
+      await expect(result).rejects.toBeInstanceOf(RefreshSessionError);
+      await expect(result).rejects.toThrow("Refresh token reuse detected");
+      expect(mockRepo.revokeAllUserSessions).toHaveBeenCalledExactlyOnceWith(USER_ID);
+      expect(mockRepo.rotateSession).not.toHaveBeenCalled();
+    });
+
+    it("signs out every device if a token turns up that its device never received", async () => {
+      const token = issueRefreshToken(DAY);
+      arrangeChain(makeSession(hashToken(token), { revokedAt: ago(SECOND), lostAt: ago(SECOND) }));
+
+      await expect(service.refreshSession(token)).rejects.toThrow("Refresh token reuse detected");
+      expect(mockRepo.revokeAllUserSessions).toHaveBeenCalledExactlyOnceWith(USER_ID);
+    });
+
+    it("refuses a replaced token that leads nowhere, without an alarm", async () => {
+      const token = issueRefreshToken(DAY);
+      arrangeChain(makeSession(hashToken(token), { revokedAt: ago(DAY) }));
+
+      await expect(service.refreshSession(token)).rejects.toThrow("Invalid refresh token");
       expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
-    });
-
-    it("checks reuse before expiry, so a revoked token is never rotated even if the session is still valid", async () => {
-      const token = issueRefreshToken(MINUTE);
-      mockRepo.findSessionByTokenHash.mockResolvedValue(
-        makeSession(hashToken(token), {
-          revokedAt: new Date(NOW.getTime() - DAY),
-          expiresAt: new Date(NOW.getTime() + DAY),
-        }),
-      );
-
-      await expect(service.refreshSession(token)).rejects.toBeInstanceOf(UnauthorizedError);
-      expect(mockRepo.rotateSession).not.toHaveBeenCalled();
     });
   });
 
@@ -385,13 +453,18 @@ describe("AuthService.refreshSession", () => {
       expect(result.refreshToken).not.toBe(oldToken);
 
       expect(mockRepo.rotateSession).toHaveBeenCalledTimes(1);
-      expect(mockRepo.rotateSession).toHaveBeenCalledWith(SESSION_ID, {
-        userId: USER_ID,
-        tokenHash: hashToken(result.refreshToken),
-        userAgent: META.userAgent,
-        ipAddress: META.ipAddress,
-        expiresAt: new Date(NOW.getTime() + 7 * DAY),
-      });
+      expect(mockRepo.rotateSession).toHaveBeenCalledWith(
+        SESSION_ID,
+        {
+          userId: USER_ID,
+          tokenHash: hashToken(result.refreshToken),
+          userAgent: META.userAgent,
+          ipAddress: META.ipAddress,
+          createdAt: NOW,
+          expiresAt: new Date(NOW.getTime() + 7 * DAY),
+        },
+        { wasLost: false },
+      );
       expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
     });
 
@@ -427,16 +500,34 @@ describe("AuthService.refreshSession", () => {
       expect(persisted.tokenHash).not.toBe(hashToken(oldToken));
     });
 
-    it("rejects when a concurrent request already claimed the rotation", async () => {
+    it("gives the answer of the other request if that one was a moment faster", async () => {
+      const oldToken = issueRefreshToken(MINUTE);
+      const expiresAt = new Date(NOW.getTime() + 7 * DAY);
+      const winner = { userId: USER_ID, createdAt: NOW, expiresAt };
+      const winnersToken = signNextRefreshToken(oldToken, winner);
+      mockRepo.findSessionByTokenHash
+        .mockResolvedValueOnce(makeSession(hashToken(oldToken)))
+        .mockResolvedValueOnce(makeSession(hashToken(oldToken), { revokedAt: NOW }));
+      mockRepo.rotateSession.mockResolvedValueOnce(null);
+      mockRepo.findNextSession.mockResolvedValue(
+        makeSession(hashToken(winnersToken), { ...winner, id: "winner", replacesId: SESSION_ID }),
+      );
+
+      const result = await service.refreshSession(oldToken, META);
+
+      expect(result.refreshToken).toBe(winnersToken);
+      expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
+    });
+
+    it("asks to try again if the session keeps changing, and does not sign out", async () => {
       const oldToken = issueRefreshToken(MINUTE);
       mockRepo.findSessionByTokenHash.mockResolvedValue(makeSession(hashToken(oldToken)));
       mockRepo.rotateSession.mockResolvedValue(null);
 
-      await expect(service.refreshSession(oldToken, META)).rejects.toMatchObject({
-        statusCode: 401,
-        message: expect.stringContaining("already refreshed concurrently"),
-      });
-      expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
+      await expect(service.refreshSession(oldToken, META)).rejects.toBeInstanceOf(
+        ServiceUnavailableError,
+      );
+      expect(mockRepo.rotateSession).toHaveBeenCalledTimes(3);
     });
   });
 });
@@ -497,6 +588,16 @@ describe("AuthService.login — refresh token issuance", () => {
     expect(verifyAccessToken(result.accessToken).userId).toBe(USER_ID);
     expect(claims.jti).toBeUndefined();
   });
+
+  it("does not sign in if the password was changed right after it was checked", async () => {
+    mockRepo.createSession.mockResolvedValue(null);
+
+    await expect(service.login({ email: EMAIL, password: PASSWORD }, META)).rejects.toMatchObject({
+      statusCode: 401,
+      message: "Your password was just changed. Please sign in again.",
+    });
+    expect(mockRepo.createSession.mock.calls[0][1]).toBe(realHash);
+  });
 });
 
 // ─── register (pending sign-up) ──────────────────────────────────────────────
@@ -532,9 +633,8 @@ describe("AuthService.register — pending sign-up", () => {
     await service.register({ email: EMAIL, password: PASSWORD });
 
     expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(1);
-    const [to, name, sentOtp] = mockEmail.sendVerificationOTP.mock.calls[0];
+    const [to, sentOtp] = mockEmail.sendVerificationOTP.mock.calls[0];
     expect(to).toBe(EMAIL);
-    expect(name).toBe("Test User");
     expect(sentOtp).toMatch(/^\d{6}$/);
     expect(mockRepo.createPendingRegistration.mock.calls[0][0].otpHash).toBe(
       hashOTP(sentOtp, "email-verification"),
@@ -551,14 +651,6 @@ describe("AuthService.register — pending sign-up", () => {
     const second = await service.register({ email: EMAIL, password: PASSWORD });
 
     expect(first.registrationToken).not.toBe(second.registrationToken);
-  });
-
-  it("addresses the email with a fallback name when none was given", async () => {
-    arrangeCreatedRegistration(null);
-
-    await service.register({ email: EMAIL, password: PASSWORD });
-
-    expect(mockEmail.sendVerificationOTP.mock.calls[0][1]).toBe("there");
   });
 
   it("rejects a verified account with 409 before any hashing or write", async () => {
@@ -592,6 +684,7 @@ describe("AuthService.register — pending sign-up", () => {
     mockRepo.createPendingRegistration.mockResolvedValue({
       status: "CREATED",
       registration: { id: REGISTRATION_ID, email: EMAIL, name: null },
+      resendAfterMs: MINUTE,
     });
 
     await expect(service.register({ email: EMAIL, password: PASSWORD })).resolves.toMatchObject({
@@ -631,7 +724,7 @@ describe("AuthService.resendVerification", () => {
     expect(tokenHash).toBe(hashToken(REGISTRATION_TOKEN));
 
     expect(mockEmail.sendVerificationOTP).toHaveBeenCalledTimes(1);
-    const [to, , sentOtp] = mockEmail.sendVerificationOTP.mock.calls[0];
+    const [to, sentOtp] = mockEmail.sendVerificationOTP.mock.calls[0];
     expect(to).toBe(EMAIL);
     expect(otpHash).toBe(hashOTP(sentOtp, "email-verification"));
   });
@@ -687,63 +780,38 @@ describe("AuthService.resendVerification", () => {
 });
 
 describe("AuthService.forgotPassword", () => {
-  it("does nothing for an unknown email", async () => {
-    mockRepo.findUserByEmail.mockResolvedValue(null);
+  it("emails the exact code whose hash was saved, together with the hash of the token", async () => {
+    mockRepo.findUserByEmail.mockResolvedValue(makeUser());
+    mockRepo.createPasswordReset.mockResolvedValue({ isNewCode: true });
+
+    const { resetToken } = await service.forgotPassword({ email: EMAIL });
+
+    expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(1);
+    const sentOtp = mockEmail.sendPasswordResetOTP.mock.calls[0][2];
+    expect(mockRepo.createPasswordReset).toHaveBeenCalledExactlyOnceWith(USER_ID, {
+      tokenHash: hashToken(resetToken),
+      otpHash: hashOTP(sentOtp, "password-reset"),
+    });
+  });
+
+  it("sends no email while the last code is still fresh", async () => {
+    mockRepo.findUserByEmail.mockResolvedValue(makeUser());
+    mockRepo.createPasswordReset.mockResolvedValue({ isNewCode: false });
 
     await service.forgotPassword({ email: EMAIL });
 
-    expect(mockRepo.issuePasswordResetOtp).not.toHaveBeenCalled();
     expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
   });
 
-  it.each(["ISSUED", "ROTATED"] as const)(
-    "emails the exact code whose hash was persisted when issuance is %s",
-    async (status) => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-      mockRepo.issuePasswordResetOtp.mockResolvedValue({ status });
-
-      await service.forgotPassword({ email: EMAIL });
-
-      const [userId, persisted] = mockRepo.issuePasswordResetOtp.mock.calls[0];
-      expect(userId).toBe(USER_ID);
-      expect(persisted.expiresAt).toEqual(new Date(NOW.getTime() + 10 * MINUTE));
-
-      expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(1);
-      const sentOtp = mockEmail.sendPasswordResetOTP.mock.calls[0][2];
-      expect(persisted.otpHash).toBe(hashOTP(sentOtp, "password-reset"));
-    },
-  );
-
-  it("sends no email while locked, and the response matches unknown and issued cases", async () => {
+  it("gives an unknown email the same kind of answer, and saves and sends nothing", async () => {
     mockRepo.findUserByEmail.mockResolvedValue(null);
-    const unknown = await service.forgotPassword({ email: EMAIL });
 
-    mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-    mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "ISSUED" });
-    const issued = await service.forgotPassword({ email: EMAIL });
-
-    vi.clearAllMocks();
-    mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-    mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "LOCKED" });
-    const locked = await service.forgotPassword({ email: EMAIL });
-
+    await expect(service.forgotPassword({ email: EMAIL })).resolves.toEqual({
+      message: "If an account exists with this email, we have sent password reset instructions.",
+      resetToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+    });
+    expect(mockRepo.createPasswordReset).not.toHaveBeenCalled();
     expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
-    expect(locked).toEqual(unknown);
-    expect(issued).toEqual(unknown);
-  });
-
-  it("sends no email within the resend cooldown (SEC-01), and the response matches the unknown case", async () => {
-    mockRepo.findUserByEmail.mockResolvedValue(null);
-    const unknown = await service.forgotPassword({ email: EMAIL });
-
-    vi.clearAllMocks();
-    mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-    mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "COOLDOWN" });
-    const cooldown = await service.forgotPassword({ email: EMAIL });
-
-    expect(mockRepo.issuePasswordResetOtp).toHaveBeenCalledTimes(1);
-    expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
-    expect(cooldown).toEqual(unknown);
   });
 });
 
@@ -893,125 +961,53 @@ describe("AuthService.verifyEmail — completes the sign-up and signs in", () =>
 // ─── resetPassword ───────────────────────────────────────────────────────────
 
 describe("AuthService.resetPassword", () => {
-  const input = { email: EMAIL, otp: VALID_OTP, newPassword: NEW_PASSWORD };
-  const GENERIC = "Invalid or expired verification code";
+  const input = { resetToken: RESET_TOKEN, otp: VALID_OTP, newPassword: NEW_PASSWORD };
+  const REFUSED = { statusCode: 400, message: RESET_CODE_REFUSED_MESSAGE };
 
-  it("rejects an unknown email with the generic message", async () => {
-    mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(null);
-
-    await expect(service.resetPassword(input)).rejects.toMatchObject({
-      statusCode: 400,
-      message: GENERIC,
-    });
-    expect(mockRepo.findUserWithLatestPasswordReset).toHaveBeenCalledWith(EMAIL);
-    expect(mockRepo.claimPasswordResetAttempt).not.toHaveBeenCalled();
-    expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
-  });
-
-  it("rejects a known user with no active reset code using the same generic message", async () => {
-    mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(userWithResets([]));
-
-    await expect(service.resetPassword(input)).rejects.toMatchObject({
-      statusCode: 400,
-      message: GENERIC,
-    });
-    expect(mockRepo.claimPasswordResetAttempt).not.toHaveBeenCalled();
-    expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ["EXHAUSTED", "Too many failed attempts"],
-    ["EXPIRED", "expired"],
-    ["CONSUMED", "already been used"],
-    ["NOT_FOUND", GENERIC],
-  ] as const)(
-    "rejects even a correct code when the attempt claim reports %s, leaving the password untouched",
-    async (status, expectedMessage) => {
-      mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(userWithResets([makeReset()]));
-      mockRepo.claimPasswordResetAttempt.mockResolvedValue({ status });
-
-      await expect(service.resetPassword(input)).rejects.toMatchObject({
-        statusCode: 400,
-        message: expect.stringContaining(expectedMessage),
-      });
-      expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
-    },
-  );
-
-  it("claims an attempt before rejecting an incorrect code, and leaves the password untouched", async () => {
-    mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(
-      userWithResets([makeReset({ attempts: 1 })]),
-    );
-    mockRepo.claimPasswordResetAttempt.mockResolvedValue({ status: "CLAIMED" });
-
-    await expect(service.resetPassword({ ...input, otp: WRONG_OTP })).rejects.toMatchObject({
-      statusCode: 400,
-      message: "Invalid verification code",
-    });
-    expect(mockRepo.claimPasswordResetAttempt).toHaveBeenCalledTimes(1);
-    expect(mockRepo.claimPasswordResetAttempt).toHaveBeenCalledWith(RESET_ID);
-    expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
-  });
-
-  it("treats the atomic claim as authoritative over a stale in-memory attempt count", async () => {
-    mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(
-      userWithResets([makeReset({ attempts: 0 })]),
-    );
-    mockRepo.claimPasswordResetAttempt.mockResolvedValue({ status: "EXHAUSTED" });
-
-    await expect(service.resetPassword(input)).rejects.toMatchObject({
-      message: expect.stringContaining("Too many failed attempts"),
-    });
-    expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
-  });
-
-  it("completes the reset with the submitted code hash and a bcrypt hash of the new password", async () => {
-    mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(
-      userWithResets([makeReset({ attempts: 4, maxAttempts: 5 })]),
-    );
-    mockRepo.claimPasswordResetAttempt.mockResolvedValue({ status: "CLAIMED" });
+  beforeEach(() => {
+    mockRepo.findPasswordResetByTokenHash.mockResolvedValue(makeReset());
+    mockRepo.claimPasswordResetAttempt.mockResolvedValue(true);
     mockRepo.completePasswordReset.mockResolvedValue(true);
+  });
 
+  it("sets the new password, and stores only its hash", async () => {
     await expect(service.resetPassword(input)).resolves.toEqual({
       message: "Password reset successfully. Please log in again.",
     });
 
-    expect(mockRepo.completePasswordReset).toHaveBeenCalledTimes(1);
-    const [userId, resetId, otpHash, storedHash] = mockRepo.completePasswordReset.mock.calls[0];
-    expect(userId).toBe(USER_ID);
-    expect(resetId).toBe(RESET_ID);
-    expect(otpHash).toBe(hashOTP(VALID_OTP, "password-reset"));
-    expect(storedHash).not.toBe(NEW_PASSWORD);
+    expect(mockRepo.findPasswordResetByTokenHash).toHaveBeenCalledWith(hashToken(RESET_TOKEN));
+    const [reset, storedHash] = mockRepo.completePasswordReset.mock.calls[0];
+    expect(reset).toMatchObject({ id: RESET_ID, userId: USER_ID });
     expect(await comparePassword(NEW_PASSWORD, storedHash)).toBe(true);
-    expect(mockRepo.claimPasswordResetAttempt.mock.invocationCallOrder[0]).toBeLessThan(
-      mockRepo.completePasswordReset.mock.invocationCallOrder[0],
+  });
+
+  // The same answer every time, so nobody can find out whether an email has an account
+  it("refuses a token that belongs to no request", async () => {
+    mockRepo.findPasswordResetByTokenHash.mockResolvedValue(null);
+
+    await expect(service.resetPassword(input)).rejects.toMatchObject(REFUSED);
+    expect(mockRepo.claimPasswordResetAttempt).not.toHaveBeenCalled();
+  });
+
+  it("refuses the correct code when there are no guesses left", async () => {
+    mockRepo.claimPasswordResetAttempt.mockResolvedValue(false);
+
+    await expect(service.resetPassword(input)).rejects.toMatchObject(REFUSED);
+    expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
+  });
+
+  it("counts a wrong code as a guess, and leaves the password alone", async () => {
+    await expect(service.resetPassword({ ...input, otp: WRONG_OTP })).rejects.toMatchObject(
+      REFUSED,
     );
+    expect(mockRepo.claimPasswordResetAttempt).toHaveBeenCalledTimes(1);
+    expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
   });
 
-  it("routes a successful reset through the atomic consume + update + revoke-all-sessions operation", async () => {
-    mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(userWithResets([makeReset()]));
-    mockRepo.claimPasswordResetAttempt.mockResolvedValue({ status: "CLAIMED" });
-    mockRepo.completePasswordReset.mockResolvedValue(true);
-
-    await service.resetPassword(input);
-
-    // completePasswordReset is the single transactional unit that consumes the code,
-    // updates the hash and revokes every session. No partial path may be used instead.
-    expect(mockRepo.completePasswordReset).toHaveBeenCalledTimes(1);
-    expect(mockRepo.updatePasswordAndRevokeSessions).not.toHaveBeenCalled();
-    expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
-    expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
-  });
-
-  it("rejects when the reset code was consumed or rotated concurrently (complete returns false)", async () => {
-    mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(userWithResets([makeReset()]));
-    mockRepo.claimPasswordResetAttempt.mockResolvedValue({ status: "CLAIMED" });
+  it("refuses a code that was used in another browser at the same moment", async () => {
     mockRepo.completePasswordReset.mockResolvedValue(false);
 
-    await expect(service.resetPassword(input)).rejects.toMatchObject({
-      statusCode: 400,
-      message: expect.stringContaining("already been used"),
-    });
+    await expect(service.resetPassword(input)).rejects.toMatchObject(REFUSED);
   });
 });
 
@@ -1085,29 +1081,12 @@ describe("AuthService — access-token revocation (SEC-04)", () => {
     });
   });
 
-  describe("refresh-token reuse detection", () => {
-    it("revokes all sessions and tells the client to drop its cookie", async () => {
-      const token = issueRefreshToken(MINUTE);
-      mockRepo.findSessionByTokenHash.mockResolvedValue(
-        makeSession(hashToken(token), { revokedAt: new Date(NOW.getTime() - 16 * SECOND) }),
-      );
-
-      await expect(service.refreshSession(token)).rejects.toMatchObject({
-        statusCode: 401,
-        invalidatesCookie: true,
-        message: expect.stringContaining("Refresh token reuse detected"),
-      });
-      expect(mockRepo.revokeAllUserSessions).toHaveBeenCalledWith(USER_ID);
-    });
-  });
-
-  it("ordinary logout revokes only that session", async () => {
+  it("ordinary logout signs out only that device", async () => {
     const token = issueRefreshToken(MINUTE);
-    mockRepo.revokeSessionByTokenHash.mockResolvedValue({ count: 1 });
 
     await service.logout(token);
 
-    expect(mockRepo.revokeSessionByTokenHash).toHaveBeenCalledWith(hashToken(token));
+    expect(mockRepo.endDeviceSessions).toHaveBeenCalledWith(hashToken(token));
     expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
     expect(mockRepo.updatePasswordAndRevokeSessions).not.toHaveBeenCalled();
   });
@@ -1117,8 +1096,10 @@ describe("AuthService — access-token revocation (SEC-04)", () => {
 
 describe("AuthService — best-effort email delivery (REL-01)", () => {
   const PASSWORD = "a-strong-password";
-  const GENERIC_FORGOT =
-    "If an account exists with this email, we have sent password reset instructions.";
+  const FORGOT_ANSWER = {
+    message: "If an account exists with this email, we have sent password reset instructions.",
+    resetToken: expect.any(String),
+  };
 
   /** An SMTP-style failure whose message/response contain data that must never be logged. */
   function smtpError(otpHint: string) {
@@ -1220,55 +1201,28 @@ describe("AuthService — best-effort email delivery (REL-01)", () => {
   });
 
   describe("forgotPassword", () => {
-    it("returns the generic response when delivery is rejected", async () => {
+    beforeEach(() => {
       mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-      mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "ISSUED" });
+      mockRepo.createPasswordReset.mockResolvedValue({ isNewCode: true });
+    });
+
+    it("gives the normal answer when delivery is rejected", async () => {
       mockEmail.sendPasswordResetOTP.mockRejectedValueOnce(smtpError("222222"));
 
-      await expect(service.forgotPassword({ email: EMAIL })).resolves.toEqual({
-        message: GENERIC_FORGOT,
-      });
+      await expect(service.forgotPassword({ email: EMAIL })).resolves.toEqual(FORGOT_ANSWER);
       await vi.waitFor(() => expect(errorLog).toHaveBeenCalledTimes(1));
     });
 
-    it("gives registered (delivery failing) and unknown emails an identical response", async () => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-      mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "ISSUED" });
-      mockEmail.sendPasswordResetOTP.mockRejectedValueOnce(smtpError("333333"));
-      const registered = await service.forgotPassword({ email: EMAIL });
-
-      mockRepo.findUserByEmail.mockResolvedValue(null);
-      const unknown = await service.forgotPassword({ email: "nobody@example.com" });
-
-      expect(registered).toEqual(unknown);
-    });
-
     it("does not wait for a send that never settles", async () => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-      mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "ROTATED" });
       mockEmail.sendPasswordResetOTP.mockReturnValueOnce(new Promise<void>(() => {}));
 
-      await expect(service.forgotPassword({ email: EMAIL })).resolves.toEqual({
-        message: GENERIC_FORGOT,
-      });
+      await expect(service.forgotPassword({ email: EMAIL })).resolves.toEqual(FORGOT_ANSWER);
     });
 
-    it("propagates an issuance database failure and sends no email", async () => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-      mockRepo.issuePasswordResetOtp.mockRejectedValue(new Error("lock timeout"));
+    it("propagates a database failure and sends no email", async () => {
+      mockRepo.createPasswordReset.mockRejectedValue(new Error("lock timeout"));
 
       await expect(service.forgotPassword({ email: EMAIL })).rejects.toThrow("lock timeout");
-      expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
-    });
-
-    it("sends nothing while locked or for an unknown email", async () => {
-      mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-      mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "LOCKED" });
-      await service.forgotPassword({ email: EMAIL });
-
-      mockRepo.findUserByEmail.mockResolvedValue(null);
-      await service.forgotPassword({ email: "nobody@example.com" });
-
       expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
     });
   });
@@ -1276,7 +1230,7 @@ describe("AuthService — best-effort email delivery (REL-01)", () => {
   describe("failure logging", () => {
     it("logs only operation, userId and safe error fields — never the OTP, recipient, body or credentials", async () => {
       mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-      mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "ISSUED" });
+      mockRepo.createPasswordReset.mockResolvedValue({ isNewCode: true });
       mockEmail.sendPasswordResetOTP.mockImplementationOnce(async (_to, _name, otp) => {
         throw smtpError(otp);
       });
@@ -1365,11 +1319,15 @@ describe("AuthService — bcrypt 72-byte limit (SEC-05)", () => {
   });
 
   it("resetPassword never stores a truncated hash for a new password over 72 bytes (backstop)", async () => {
-    mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(userWithResets([makeReset()]));
-    mockRepo.claimPasswordResetAttempt.mockResolvedValue({ status: "CLAIMED" });
+    mockRepo.findPasswordResetByTokenHash.mockResolvedValue(makeReset());
+    mockRepo.claimPasswordResetAttempt.mockResolvedValue(true);
 
     await expect(
-      service.resetPassword({ email: EMAIL, otp: VALID_OTP, newPassword: TOO_LONG_NEW_PASSWORD }),
+      service.resetPassword({
+        resetToken: RESET_TOKEN,
+        otp: VALID_OTP,
+        newPassword: TOO_LONG_NEW_PASSWORD,
+      }),
     ).rejects.toBeInstanceOf(PasswordHashInputError);
     expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
   });
@@ -1502,7 +1460,7 @@ describe("AuthService — HMAC-SHA-256 OTP hashes (SEC-10)", () => {
       await service.register({ email: EMAIL, password: "a-strong-password" });
 
       const persisted = mockRepo.createPendingRegistration.mock.calls[0]![0];
-      const sentOtp = mockEmail.sendVerificationOTP.mock.calls[0]![2];
+      const sentOtp = mockEmail.sendVerificationOTP.mock.calls[0]![1];
       expect(persisted.otpHash).toBe(hashOTP(sentOtp, "email-verification"));
       expect(persisted.otpHash).not.toBe(legacyHash(sentOtp));
     });
@@ -1513,18 +1471,18 @@ describe("AuthService — HMAC-SHA-256 OTP hashes (SEC-10)", () => {
       await service.resendVerification({ registrationToken: REGISTRATION_TOKEN });
 
       const [, otpHash] = mockRepo.rotatePendingRegistrationCode.mock.calls[0]!;
-      const sentOtp = mockEmail.sendVerificationOTP.mock.calls[0]![2];
+      const sentOtp = mockEmail.sendVerificationOTP.mock.calls[0]![1];
       expect(otpHash).toBe(hashOTP(sentOtp, "email-verification"));
       expect(otpHash).not.toBe(legacyHash(sentOtp));
     });
 
     it("forgot password", async () => {
       mockRepo.findUserByEmail.mockResolvedValue(makeUser());
-      mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "ISSUED" });
+      mockRepo.createPasswordReset.mockResolvedValue({ isNewCode: true });
 
       await service.forgotPassword({ email: EMAIL });
 
-      const [, persisted] = mockRepo.issuePasswordResetOtp.mock.calls[0]!;
+      const [, persisted] = mockRepo.createPasswordReset.mock.calls[0]!;
       const sentOtp = mockEmail.sendPasswordResetOTP.mock.calls[0]![2];
       expect(persisted.otpHash).toBe(hashOTP(sentOtp, "password-reset"));
       expect(persisted.otpHash).not.toBe(legacyHash(sentOtp));
@@ -1566,68 +1524,25 @@ describe("AuthService — HMAC-SHA-256 OTP hashes (SEC-10)", () => {
   });
 
   describe("resetPassword", () => {
-    const input = { email: EMAIL, otp: VALID_OTP, newPassword: NEW_PASSWORD };
+    it.each([
+      ["a sign-up code", hashOTP(VALID_OTP, "email-verification")],
+      ["an unkeyed SHA-256 hash", legacyHash(VALID_OTP)],
+    ])(
+      "rejects %s even if the digits are right, after counting one guess",
+      async (_name, otpHash) => {
+        mockRepo.findPasswordResetByTokenHash.mockResolvedValue(makeReset({ otpHash }));
+        mockRepo.claimPasswordResetAttempt.mockResolvedValue(true);
 
-    beforeEach(() => {
-      mockRepo.claimPasswordResetAttempt.mockResolvedValue({ status: "CLAIMED" });
-    });
-
-    it("resets with an HMAC record and completes it with the stored hash", async () => {
-      const stored = hashOTP(VALID_OTP, "password-reset");
-      mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(
-        userWithResets([makeReset({ otpHash: stored })]),
-      );
-      mockRepo.completePasswordReset.mockResolvedValue(true);
-
-      await expect(service.resetPassword(input)).resolves.toEqual({
-        message: "Password reset successfully. Please log in again.",
-      });
-      expect(mockRepo.completePasswordReset.mock.calls[0]![2]).toBe(stored);
-    });
-
-    it("rejects a code hashed for the email-verification purpose, after claiming one attempt", async () => {
-      mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(
-        userWithResets([makeReset({ otpHash: hashOTP(VALID_OTP, "email-verification") })]),
-      );
-
-      await expect(service.resetPassword(input)).rejects.toMatchObject({
-        message: "Invalid verification code",
-      });
-      expect(mockRepo.claimPasswordResetAttempt).toHaveBeenCalledTimes(1);
-      expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
-    });
-
-    it("rejects a legacy SHA-256 record even for the correct code, after claiming one attempt", async () => {
-      mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(
-        userWithResets([makeReset({ otpHash: legacyHash(VALID_OTP) })]),
-      );
-
-      await expect(service.resetPassword(input)).rejects.toMatchObject({
-        message: "Invalid verification code",
-      });
-      expect(mockRepo.claimPasswordResetAttempt).toHaveBeenCalledTimes(1);
-      expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
-    });
-
-    it("a wrong code against a legacy record uses up exactly one attempt", async () => {
-      mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(
-        userWithResets([makeReset({ otpHash: legacyHash(VALID_OTP) })]),
-      );
-
-      await expect(service.resetPassword({ ...input, otp: WRONG_OTP })).rejects.toMatchObject({
-        message: "Invalid verification code",
-      });
-      expect(mockRepo.claimPasswordResetAttempt).toHaveBeenCalledTimes(1);
-      expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
-    });
-
-    it("rejects when the code was rotated concurrently (completion matches no row)", async () => {
-      mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(userWithResets([makeReset()]));
-      mockRepo.completePasswordReset.mockResolvedValue(false);
-
-      await expect(service.resetPassword(input)).rejects.toMatchObject({
-        message: expect.stringContaining("already been used"),
-      });
-    });
+        await expect(
+          service.resetPassword({
+            resetToken: RESET_TOKEN,
+            otp: VALID_OTP,
+            newPassword: NEW_PASSWORD,
+          }),
+        ).rejects.toMatchObject({ message: RESET_CODE_REFUSED_MESSAGE });
+        expect(mockRepo.claimPasswordResetAttempt).toHaveBeenCalledTimes(1);
+        expect(mockRepo.completePasswordReset).not.toHaveBeenCalled();
+      },
+    );
   });
 });

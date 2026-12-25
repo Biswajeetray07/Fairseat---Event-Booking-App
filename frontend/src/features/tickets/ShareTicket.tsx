@@ -1,6 +1,7 @@
 import { CheckIcon, CopyIcon } from "@phosphor-icons/react";
 import { useState } from "react";
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { TextField } from "../../components/ui/TextField";
 import { useNow } from "../../hooks/useNow";
@@ -86,14 +87,22 @@ export function ShareTicket({ ticket }: { ticket: Ticket }) {
       {isShared && share.data && <NewLink key={share.data.url} link={share.data} />}
 
       <div className="flex flex-col gap-2">
-        {!(isShared && share.data) && (
+        {!isShared && (
           <Button variant="secondary" disabled={isBusy} onClick={createLink}>
-            {share.isPending
-              ? "Creating the link"
-              : isShared
-                ? "Replace it with a new link"
-                : "Create a link"}
+            {share.isPending ? "Creating the link" : "Create a link"}
           </Button>
+        )}
+        {isShared && !share.data && (
+          <ConfirmButton
+            label="Replace it with a new link"
+            question="Make a new link? The one you already sent stops working."
+            confirmLabel="Yes, make a new link"
+            cancelLabel="Keep the old one"
+            busyLabel="Creating the link"
+            isBusy={share.isPending}
+            disabled={stopSharing.isPending}
+            onConfirm={createLink}
+          />
         )}
         {isShared && (
           <Button variant="secondary" disabled={isBusy} onClick={turnOff}>

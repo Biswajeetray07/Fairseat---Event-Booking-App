@@ -1,3 +1,4 @@
+import { PASSWORD_RESET_KEPT_MS } from "../modules/auth/auth.constants.js";
 import { authRepository } from "../modules/auth/auth.repository.js";
 import { EMAIL_KEPT_MS } from "../modules/emails/emails.constants.js";
 import { emailsRepository } from "../modules/emails/emails.repository.js";
@@ -28,7 +29,9 @@ export async function runRetentionCleanup(
     const result = {
       sessions: await authRepository.deleteExpiredSessions(cutoff),
       pendingRegistrations: await authRepository.deleteExpiredPendingRegistrations(cutoff),
-      passwordResets: await authRepository.deleteExpiredPasswordResets(cutoff),
+      passwordResets: await authRepository.deleteExpiredPasswordResets(
+        new Date(cutoff.getTime() - PASSWORD_RESET_KEPT_MS),
+      ),
       idempotencyKeys: await idempotencyRepository.deleteCreatedBefore(
         new Date(cutoff.getTime() - KEY_LIFETIME_MS),
       ),

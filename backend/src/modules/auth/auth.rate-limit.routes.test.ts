@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from "vites
 import http from "node:http";
 import app from "../../app.js";
 import { prisma } from "../../lib/prisma.js";
-import { signAccessToken } from "../../lib/jwt.js";
+import { signAccessToken, signRefreshToken } from "../../lib/jwt.js";
 import { logger } from "../../lib/logger.js";
 import { authRepository } from "./auth.repository.js";
 import { rateLimits } from "../../service/rate-limit/rate-limit.service.js";
@@ -37,8 +37,9 @@ vi.mock("./auth.repository.js", () => ({
     findUserByEmail: vi.fn(),
     findPendingRegistrationByTokenHash: vi.fn(),
     rotatePendingRegistrationCode: vi.fn(),
-    findUserWithLatestPasswordReset: vi.fn(),
-    issuePasswordResetOtp: vi.fn(),
+    findPasswordResetByTokenHash: vi.fn(),
+    createPasswordReset: vi.fn(),
+    findSessionByTokenHash: vi.fn(),
   },
 }));
 
@@ -53,7 +54,7 @@ const mockFindUser = vi.mocked(prisma.user.findUnique) as unknown as ReturnType<
 const mockRepo = vi.mocked(authRepository);
 
 const USER_ID = "00000000-0000-4000-8000-000000000001";
-const TOO_MANY = "Too many requests. Please try again later.";
+const TOO_MANY = "Too many requests. Please try again in 15 minutes.";
 
 /** Well-formed registration tokens (43 base64url characters). */
 const TOKEN_A = "a".repeat(43);
@@ -132,11 +133,12 @@ beforeEach(() => {
   vi.spyOn(logger, "warn").mockImplementation(() => undefined);
   mockRepo.findUserByEmail.mockResolvedValue(null);
   // No sign-up behind the token: verify and resend-verification answer 404.
-  // No account: reset-password answers 400 "Invalid or expired".
+  // No request behind the token: reset-password answers 400. No session: refresh answers 401.
   mockRepo.findPendingRegistrationByTokenHash.mockResolvedValue(null);
   mockRepo.rotatePendingRegistrationCode.mockResolvedValue({ status: "NOT_FOUND" });
-  mockRepo.findUserWithLatestPasswordReset.mockResolvedValue(null);
-  mockRepo.issuePasswordResetOtp.mockResolvedValue({ status: "ISSUED" });
+  mockRepo.findPasswordResetByTokenHash.mockResolvedValue(null);
+  mockRepo.createPasswordReset.mockResolvedValue({ isNewCode: true });
+  mockRepo.findSessionByTokenHash.mockResolvedValue(null);
 });
 
 describe("SEC-01 auth rate limits over HTTP", { timeout: 30_000 }, () => {
@@ -175,25 +177,23 @@ describe("SEC-01 auth rate limits over HTTP", { timeout: 30_000 }, () => {
     expect(limited.status).toBe(429);
   });
 
-  it("register: 5 per address per hour, counted before validation", async () => {
+  it("register: 5 per address+email per hour, so a whole campus can sign up at once", async () => {
     mockRepo.findUserByEmail.mockResolvedValue(makeUser()); // existing verified account: 409
+    const signUp = (email: string) => ({ email, password: "a-valid-password", name: "Member" });
 
-    const allowed = await sendTimes(5, "POST", "/api/auth/register", {
-      email: "member@example.com",
-      password: "a-valid-password",
-      name: "Member",
-    });
+    const allowed = await sendTimes(5, "POST", "/api/auth/register", signUp("member@example.com"));
     expect(allowed.map((r) => r.status)).toEqual(Array(5).fill(409));
+    expect((await send("POST", "/api/auth/register", signUp("member@example.com"))).status).toBe(
+      429,
+    );
 
-    // A different email and even an invalid body are refused: the limit is per address
-    expect(
-      (
-        await send("POST", "/api/auth/register", {
-          email: "new@example.com",
-          password: "a-valid-password",
-        })
-      ).status,
-    ).toBe(429);
+    expect((await send("POST", "/api/auth/register", signUp("new@example.com"))).status).toBe(409);
+  });
+
+  it("register: 200 per address per hour, counted before validation", async () => {
+    const allowed = await sendTimes(200, "POST", "/api/auth/register", { nonsense: true });
+    expect(allowed.every((r) => r.status === 400)).toBe(true);
+
     expect((await send("POST", "/api/auth/register", { nonsense: true })).status).toBe(429);
   });
 
@@ -250,15 +250,17 @@ describe("SEC-01 auth rate limits over HTTP", { timeout: 30_000 }, () => {
     ).toBe(404);
   });
 
-  it("reset-password: 10 per address+email per 15 minutes", async () => {
-    const resetBody = {
-      email: "member@example.com",
+  it("reset-password: 10 per address+reset token per 15 minutes", async () => {
+    const resetBody = (resetToken: string) => ({
+      resetToken,
       otp: "123456",
       newPassword: "a-new-valid-password",
-    };
-    const reset = await sendTimes(10, "POST", "/api/auth/reset-password", resetBody);
+    });
+    const reset = await sendTimes(10, "POST", "/api/auth/reset-password", resetBody(TOKEN_A));
     expect(reset.every((r) => r.status === 400)).toBe(true);
-    expect((await send("POST", "/api/auth/reset-password", resetBody)).status).toBe(429);
+    expect((await send("POST", "/api/auth/reset-password", resetBody(TOKEN_A))).status).toBe(429);
+
+    expect((await send("POST", "/api/auth/reset-password", resetBody(TOKEN_B))).status).toBe(400);
   });
 
   it("change-password: 10 per user per 15 minutes, counted after authentication", async () => {
@@ -290,11 +292,26 @@ describe("SEC-01 auth rate limits over HTTP", { timeout: 30_000 }, () => {
     expect(limited.status).toBe(429);
   });
 
-  it("refresh and logout are not rate limited", async () => {
-    // No cookie: refresh is a plain 401 and logout a 200, every time (more than any limit)
-    const refresh = await sendTimes(60, "POST", "/api/auth/refresh");
-    expect(refresh.every((r) => r.status === 401)).toBe(true);
+  it("refresh: 60 a minute per account, and none for requests without a real token", async () => {
+    const refresh = (userId: string) => ({
+      Cookie: `refreshToken=${signRefreshToken({ userId })}`,
+    });
 
+    // Different devices of the same account share the limit
+    for (let count = 0; count < 60; count += 1) {
+      const res = await send("POST", "/api/auth/refresh", undefined, refresh(USER_ID));
+      expect(res.status).toBe(401);
+    }
+    expect((await send("POST", "/api/auth/refresh", undefined, refresh(USER_ID))).status).toBe(429);
+    expect((await send("POST", "/api/auth/refresh", undefined, refresh("another"))).status).toBe(
+      401,
+    );
+
+    const withoutCookie = await sendTimes(70, "POST", "/api/auth/refresh");
+    expect(withoutCookie.every((r) => r.status === 401)).toBe(true);
+  });
+
+  it("logout is not rate limited", async () => {
     const logout = await sendTimes(60, "POST", "/api/auth/logout");
     expect(logout.every((r) => r.status === 200)).toBe(true);
   });

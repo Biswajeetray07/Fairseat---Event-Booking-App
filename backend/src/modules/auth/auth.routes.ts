@@ -13,6 +13,7 @@ import {
 import { authController } from "./auth.controller.js";
 import {
   registerIpLimit,
+  registerEmailLimit,
   resendVerificationIpLimit,
   resendVerificationTokenLimit,
   verifyIpLimit,
@@ -22,7 +23,8 @@ import {
   forgotPasswordIpLimit,
   forgotPasswordEmailLimit,
   resetPasswordIpLimit,
-  resetPasswordEmailLimit,
+  resetPasswordTokenLimit,
+  refreshUserLimit,
   changePasswordUserLimit,
 } from "./auth.rate-limits.js";
 
@@ -33,7 +35,13 @@ const router = Router();
 
 // Registration: starts a pending sign-up, emails a code, returns the registration token.
 // No account exists until the code is verified.
-router.post("/register", registerIpLimit, validate(registerSchema), authController.register);
+router.post(
+  "/register",
+  registerIpLimit,
+  validate(registerSchema),
+  registerEmailLimit,
+  authController.register,
+);
 
 // Resend code: emails a new code for the pending sign-up behind the registration token
 router.post(
@@ -57,12 +65,12 @@ router.post(
 router.post("/login", loginIpLimit, validate(loginSchema), loginEmailLimit, authController.login);
 
 // Refresh: rotates refresh token (concurrency-safe), returns new access token
-router.post("/refresh", authController.refresh);
+router.post("/refresh", refreshUserLimit, authController.refresh);
 
-// Logout: revokes current session and clears refresh token cookie
+// Logout: signs out this device and clears refresh token cookie
 router.post("/logout", authController.logout);
 
-// Forgot Password: sends OTP to email if account exists
+// Forgot Password: sends a code to the email if the account exists, returns the reset token
 router.post(
   "/forgot-password",
   forgotPasswordIpLimit,
@@ -71,12 +79,12 @@ router.post(
   authController.forgotPassword,
 );
 
-// Reset Password: verifies OTP, updates password, and revokes all sessions
+// Reset Password: verifies the code for the reset token, updates password, revokes all sessions
 router.post(
   "/reset-password",
   resetPasswordIpLimit,
   validate(resetPasswordSchema),
-  resetPasswordEmailLimit,
+  resetPasswordTokenLimit,
   authController.resetPassword,
 );
 

@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { useNow } from "../../hooks/useNow";
@@ -72,13 +73,15 @@ export function ReturnTicket({ ticket }: { ticket: Ticket }) {
         </Button>
       )}
       {status === "NOT_LISTED" && !isShared && (
-        <Button
-          variant="secondary"
-          disabled={change.isPending}
-          onClick={() => change.mutate("list")}
-        >
-          {change.isPending ? "Offering your ticket" : "Offer it to the waitlist"}
-        </Button>
+        <ConfirmButton
+          label="Offer it to the waitlist"
+          question="Offer your ticket? Once someone has bought it, you cannot get it back. While nobody is deciding about it, you can still change your mind."
+          confirmLabel="Yes, offer it"
+          cancelLabel="Not now"
+          busyLabel="Offering your ticket"
+          isBusy={change.isPending}
+          onConfirm={() => change.mutate("list")}
+        />
       )}
       {decisionTimeLeft > 0 && (
         <FormMessage tone="info">

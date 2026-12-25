@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction, CookieOptions } from "express";
 import { authService, RefreshSessionError } from "./auth.service.js";
 import { sendSuccess } from "../../lib/response.js";
 import { env } from "../../config/env.js";
+import { MAX_USER_AGENT_LENGTH } from "./auth.constants.js";
 import { UnauthorizedError } from "../../errors/app.error.js";
 import {
   toLoginResponseDTO,
@@ -12,6 +13,7 @@ import {
   type LoginResult,
   type RefreshTokenResponseDTO,
   type AuthMessageDTO,
+  type ForgotPasswordResponseDTO,
 } from "./auth.dto.js";
 
 /**
@@ -25,6 +27,14 @@ function refreshCookieOptions(expiresAt: Date): CookieOptions {
     sameSite: "lax",
     path: "/api/auth",
     maxAge: Math.max(0, expiresAt.getTime() - Date.now()),
+  };
+}
+
+/** What we remember about a device. */
+function deviceOf(req: Request) {
+  return {
+    userAgent: req.headers["user-agent"]?.slice(0, MAX_USER_AGENT_LENGTH),
+    ipAddress: req.ip,
   };
 }
 
@@ -75,10 +85,7 @@ export class AuthController {
    */
   verifyEmail = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await authService.verifyEmail(req.body, {
-        userAgent: req.headers["user-agent"],
-        ipAddress: req.ip,
-      });
+      const result = await authService.verifyEmail(req.body, deviceOf(req));
       sendSignedIn(res, result);
     } catch (error) {
       next(error);
@@ -91,10 +98,7 @@ export class AuthController {
    */
   login = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
-      const result = await authService.login(req.body, {
-        userAgent: req.headers["user-agent"],
-        ipAddress: req.ip,
-      });
+      const result = await authService.login(req.body, deviceOf(req));
       sendSignedIn(res, result);
     } catch (error) {
       next(error);
@@ -112,10 +116,7 @@ export class AuthController {
         throw new UnauthorizedError("Refresh token is required");
       }
 
-      const result = await authService.refreshSession(refreshToken, {
-        userAgent: req.headers["user-agent"],
-        ipAddress: req.ip,
-      });
+      const result = await authService.refreshSession(refreshToken, deviceOf(req));
 
       // 1. Set newly rotated Refresh Token in HttpOnly cookie
       res.cookie(
@@ -125,12 +126,10 @@ export class AuthController {
       );
 
       // 2. Return new Access Token in JSON body
-      sendSuccess<RefreshTokenResponseDTO>(res, toRefreshTokenResponseDTO(result.accessToken), 200);
+      sendSuccess<RefreshTokenResponseDTO>(res, toRefreshTokenResponseDTO(result), 200);
     } catch (error) {
-      // Clear only a cookie that can never succeed again. Concurrency losers, a missing
-      // cookie, and infrastructure errors (503/500) keep it: clearing could delete the
-      // cookie a concurrent winning request just rotated.
-      if (error instanceof RefreshSessionError && error.invalidatesCookie) {
+      // Clear only a cookie that can never succeed again, and not after errors like 503 and 500
+      if (error instanceof RefreshSessionError) {
         res.clearCookie("refreshToken", { path: "/api/auth" });
       }
       next(error);
@@ -139,7 +138,7 @@ export class AuthController {
 
   /**
    * POST /api/auth/logout
-   * Revokes the current session and clears the refresh token cookie.
+   * Signs out this device and clears the refresh token cookie.
    */
   logout = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
@@ -162,12 +161,12 @@ export class AuthController {
 
   /**
    * POST /api/auth/forgot-password
-   * Sends a password reset OTP if the email exists.
+   * Sends a password reset code if the email exists, and returns a token to use it with.
    */
   forgotPassword = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const result = await authService.forgotPassword(req.body);
-      sendSuccess<AuthMessageDTO>(res, result, 200);
+      sendSuccess<ForgotPasswordResponseDTO>(res, result, 200);
     } catch (error) {
       next(error);
     }

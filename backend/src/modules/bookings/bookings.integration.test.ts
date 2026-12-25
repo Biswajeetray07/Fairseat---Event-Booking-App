@@ -157,8 +157,9 @@ describe("holding seats", { timeout: 30_000 }, () => {
         { rowLabel: "A", number: 2, price: PRICE },
       ],
     });
-    const { createdAt, expiresAt } = res.body.data;
+    const { createdAt, expiresAt, payBefore } = res.body.data;
     expect(Date.parse(expiresAt) - Date.parse(createdAt)).toBe(10 * 60 * 1000);
+    expect(Date.parse(payBefore) - Date.parse(createdAt)).toBe(9 * 60 * 1000);
 
     expect((await seatStatuses()).slice(0, 3)).toEqual(["HELD", "HELD", "AVAILABLE"]);
   });

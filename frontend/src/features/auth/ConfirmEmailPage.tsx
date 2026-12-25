@@ -14,7 +14,7 @@ import { AuthPage } from "./AuthPage";
 import { loadPendingSignUp, savePendingSignUp } from "./pending-sign-up";
 
 const CONFIRM_ERRORS = {
-  404: "This sign up has expired. Start again to get a new code.",
+  404: "This sign up has expired or is already finished. Try to sign in. If that does not work, start again.",
   409: "This email already has an account. Sign in instead.",
 };
 
@@ -23,7 +23,8 @@ const RESEND_ERRORS = { 404: CONFIRM_ERRORS[404] };
 export function ConfirmEmailPage() {
   usePageTitle("Confirm your email");
   const { state } = useLocation();
-  const now = useNow();
+  // The times below were noted down with this device's clock
+  const now = useNow(Date.now);
   const confirm = useConfirmEmail();
   const resend = useResendCode();
   const [pending, setPending] = useState(loadPendingSignUp);

@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { RETRY_SAFELY } from "../../lib/retry";
 import {
   fetchBooking,
@@ -24,21 +24,21 @@ export function bookingQuery(id: string) {
  * How often to ask the server again, in milliseconds. A payment is confirmed by a message from
  * the payment provider to our server, so the page has to keep asking until that has happened.
  */
-function pollInterval(booking: Booking | undefined, isWaitingForPayment: boolean): number | false {
+function pollInterval(booking: Booking | undefined, hasJustPaid: boolean): number | false {
   const payment = booking?.payment;
   if (!payment) return false;
 
   const isUndecided = payment.status === "CREATED" || payment.status === "PENDING";
-  if (isUndecided) return isWaitingForPayment ? 2_000 : 10_000;
+  if (isUndecided) return hasJustPaid ? 2_000 : 10_000;
   const refunds = [payment.refund, ...booking.seats.map((seat) => seat.refund)];
   return refunds.some((refund) => refund && refund.status !== "SUCCEEDED") ? 5_000 : false;
 }
 
-/** `isWaitingForPayment` is true once the buyer has been to the payment page. */
-export function useBooking(id: string, isWaitingForPayment: boolean) {
+/** `hasJustPaid` is true if the payment page has sent the buyer back after paying. */
+export function useBooking(id: string, hasJustPaid: boolean) {
   return useQuery({
     ...bookingQuery(id),
-    refetchInterval: (query) => pollInterval(query.state.data, isWaitingForPayment),
+    refetchInterval: (query) => pollInterval(query.state.data, hasJustPaid),
   });
 }
 
@@ -87,11 +87,27 @@ export function useReleaseBooking(id: string) {
 
 /** Gets the address of the payment page for a booking. */
 export function useStartPayment(bookingId: string) {
+  const queryClient = useQueryClient();
   // One key for as long as this page is open, so asking twice cannot start a second payment
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
-  return useMutation({
+  const payment = useMutation({
     ...RETRY_SAFELY,
     mutationFn: () => startPayment(bookingId, idempotencyKey),
   });
+
+  // The browser's Back button can bring this page back exactly as it was left, with its button
+  // still saying that the payment page is opening
+  const { reset } = payment;
+  useEffect(() => {
+    function onPageShow({ persisted }: PageTransitionEvent): void {
+      if (!persisted) return;
+      reset();
+      void queryClient.invalidateQueries({ queryKey: bookingQuery(bookingId).queryKey });
+    }
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [bookingId, queryClient, reset]);
+
+  return payment;
 }

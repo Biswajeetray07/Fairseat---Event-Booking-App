@@ -1,10 +1,7 @@
 import { randomBytes } from "node:crypto";
-import {
-  authRepository,
-  type OtpIssueResult,
-  type OtpUnavailableReason,
-} from "./auth.repository.js";
-import { OTP_RESEND_COOLDOWN_MS, REGISTRATION_CODE_TTL_MS } from "./auth.constants.js";
+import type { Session } from "../../generated/prisma/client.js";
+import { authRepository, type OtpUnavailableReason } from "./auth.repository.js";
+import { REGISTRATION_CODE_TTL_MS, RENEWAL_GRACE_MS } from "./auth.constants.js";
 import { emailService } from "../../service/email/email.service.js";
 import {
   ConflictError,
@@ -12,6 +9,7 @@ import {
   UnauthorizedError,
   ForbiddenError,
   NotFoundError,
+  ServiceUnavailableError,
   TooManyRequestsError,
 } from "../../errors/app.error.js";
 import {
@@ -23,6 +21,8 @@ import { generateOTP, hashOTP, otpMatches } from "../../lib/otp.js";
 import {
   signAccessToken,
   signRefreshToken,
+  signNextRefreshToken,
+  refreshTokenExpiry,
   verifyRefreshToken,
   hashToken,
   getTokenExpiresAt,
@@ -40,15 +40,18 @@ import {
   toRegisterResponseDTO,
   toResendVerificationResponseDTO,
   toAuthMessageDTO,
+  toForgotPasswordResponseDTO,
   toLoginResult,
   toRefreshSessionResult,
   type RegisterResponseDTO,
   type ResendVerificationResponseDTO,
   type AuthMessageDTO,
+  type ForgotPasswordResponseDTO,
   type LoginResult,
   type RefreshSessionResult,
 } from "./auth.dto.js";
 import { logger } from "../../lib/logger.js";
+import { waitTime } from "../../lib/wait-time.js";
 
 /** Used in emails when the person gave no name: "Hi there,". */
 const FALLBACK_NAME = "there";
@@ -97,26 +100,13 @@ function sendEmailInBackground(
 }
 
 /**
- * True only when the database now holds a code the user has not been sent yet: a fresh
- * record (ISSUED) or a rotated one (ROTATED). LOCKED and COOLDOWN (SEC-01) changed nothing.
+ * A refresh token that can never work again, so the controller also clears the cookie. Never throw
+ * this for something temporary, because the web app then shows the person as signed out.
  */
-function shouldEmailIssuedOtp(issued: OtpIssueResult): boolean {
-  return issued.status === "ISSUED" || issued.status === "ROTATED";
-}
+export class RefreshSessionError extends UnauthorizedError {}
 
-/**
- * 401 raised by refreshSession. `invalidatesCookie` is true only when the presented
- * refresh token can never succeed again, so the client's cookie should be cleared.
- * Concurrency losers keep the cookie: the winning response carries the rotated one.
- */
-export class RefreshSessionError extends UnauthorizedError {
-  public readonly invalidatesCookie: boolean;
-
-  constructor(message: string, invalidatesCookie: boolean) {
-    super(message);
-    this.invalidatesCookie = invalidatesCookie;
-  }
-}
+/** How often a renewal starts again when another request changed the session in between. */
+const MAX_RENEWAL_TRIES = 3;
 
 const OTP_UNAVAILABLE_MESSAGES: Record<OtpUnavailableReason, string> = {
   NOT_FOUND: "Invalid or expired verification code",
@@ -128,7 +118,14 @@ const OTP_UNAVAILABLE_MESSAGES: Record<OtpUnavailableReason, string> = {
 
 /** 404 for a registration token with no live sign-up behind it (unknown, expired, or finished). */
 export const SIGN_UP_EXPIRED_MESSAGE =
-  "This sign-up has expired or was already completed. Please register again.";
+  "This sign-up has expired or was already completed. Try to sign in. If that does not work, please register again.";
+
+/**
+ * The same for every reason, including an email without an account. Otherwise the answer would tell
+ * a stranger who has an account here.
+ */
+export const RESET_CODE_REFUSED_MESSAGE =
+  "This code is not correct or does not work any more. Use the code from our newest email, or ask for a new one.";
 
 export const ACCOUNT_EXISTS_MESSAGE = "An account with this email already exists";
 
@@ -141,14 +138,19 @@ function secondsUntil(at: Date): number {
   return Math.max(0, Math.ceil((at.getTime() - Date.now()) / 1000));
 }
 
-const RESEND_COOLDOWN_SECONDS = OTP_RESEND_COOLDOWN_MS / 1000;
+/** The secret that a browser keeps while its owner waits for an email with a code. */
+function generateBrowserToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+const isWithinGrace = (date: Date) => Date.now() - date.getTime() <= RENEWAL_GRACE_MS;
 
 export class AuthService {
   /**
    * Registration: starts a PENDING sign-up. No account exists until the emailed code is
    * verified, so an abandoned or refreshed sign-up never blocks the email address.
    * - A verified account already uses the email: 409.
-   * - A code went to this email less than a minute ago (any sign-up for it): 429 + Retry-After.
+   * - A code went to this email a moment ago (any sign-up for it): 429 + Retry-After.
    * - Otherwise stores the sign-up under the hash of a new random registration token, emails
    *   the code, and returns the token (201). The token, not the email, identifies the sign-up
    *   in /verify and /resend-verification, so nobody else can finish or hijack it.
@@ -161,7 +163,7 @@ export class AuthService {
     }
 
     const passwordHash = await hashPassword(input.password);
-    const registrationToken = randomBytes(32).toString("base64url");
+    const registrationToken = generateBrowserToken();
     const otp = generateOTP();
 
     const result = await authRepository.createPendingRegistration({
@@ -179,23 +181,23 @@ export class AuthService {
     if (result.status === "COOLDOWN") {
       throw new TooManyRequestsError(
         result.retryAfterMs / 1000,
-        "A verification code was just sent to this email. Please wait a moment before trying again.",
+        `We already sent a code to this email. Please try again in ${waitTime(result.retryAfterMs)}.`,
       );
     }
 
-    const { registration } = result;
+    const { registration, resendAfterMs } = result;
 
     // Send strictly AFTER the commit (Rule #15); best effort, not awaited. If it is not
     // delivered, the user asks for a new code with the token.
     sendEmailInBackground("VERIFICATION_OTP", { registrationId: registration.id }, () =>
-      emailService.sendVerificationOTP(registration.email, registration.name || FALLBACK_NAME, otp),
+      emailService.sendVerificationOTP(registration.email, otp),
     );
 
     return toRegisterResponseDTO({
       registrationToken,
       email: registration.email,
       codeExpiresInSeconds: REGISTRATION_CODE_TTL_MS / 1000,
-      resendAvailableInSeconds: RESEND_COOLDOWN_SECONDS,
+      resendAvailableInSeconds: resendAfterMs / 1000,
     });
   }
 
@@ -203,7 +205,7 @@ export class AuthService {
    * Resend code: emails a new code for the sign-up behind the registration token.
    * - No live sign-up (unknown, expired, finished): 404, the client goes back to register.
    * - Attempts used up on the still-active code: 429 until it expires.
-   * - Last code sent less than a minute ago: 429 + Retry-After.
+   * - A code went to this email a moment ago: 429 + Retry-After.
    * Resending keeps the attempt count while the old code is still active (no fresh guesses).
    */
   async resendVerification(input: ResendVerificationInput): Promise<ResendVerificationResponseDTO> {
@@ -224,20 +226,20 @@ export class AuthService {
       case "COOLDOWN":
         throw new TooManyRequestsError(
           result.retryAfterMs / 1000,
-          "A code was just sent. Please wait a moment before requesting another.",
+          `We already sent a code to this email. Please try again in ${waitTime(result.retryAfterMs)}.`,
         );
     }
 
-    const { registration, codeExpiresAt } = result;
+    const { registration, codeExpiresAt, resendAfterMs } = result;
 
     // Post-commit, best effort (Rule #15)
     sendEmailInBackground("VERIFICATION_OTP", { registrationId: registration.id }, () =>
-      emailService.sendVerificationOTP(registration.email, registration.name || FALLBACK_NAME, otp),
+      emailService.sendVerificationOTP(registration.email, otp),
     );
 
     return toResendVerificationResponseDTO({
       codeExpiresInSeconds: secondsUntil(codeExpiresAt),
-      resendAvailableInSeconds: RESEND_COOLDOWN_SECONDS,
+      resendAvailableInSeconds: resendAfterMs / 1000,
     });
   }
 
@@ -286,7 +288,7 @@ export class AuthService {
       throw new ConflictError(`${ACCOUNT_EXISTS_MESSAGE}. Please log in.`);
     }
 
-    return this.startSession(completed.user, meta);
+    return this.startSession({ ...completed.user, passwordHash: registration.passwordHash }, meta);
   }
 
   /**
@@ -320,7 +322,14 @@ export class AuthService {
    * Session row (login and verify).
    */
   private async startSession(
-    user: { id: string; email: string; name: string | null; tokenVersion: number },
+    user: {
+      id: string;
+      email: string;
+      name: string | null;
+      tokenVersion: number;
+      /** The one that was just checked. */
+      passwordHash: string;
+    },
     meta?: SessionMeta,
   ): Promise<LoginResult> {
     const accessToken = signAccessToken({ userId: user.id, tv: user.tokenVersion });
@@ -330,218 +339,166 @@ export class AuthService {
     // Session lifetime is the refresh JWT's own exp (configured JWT_REFRESH_EXPIRES_IN)
     const expiresAt = getTokenExpiresAt(refreshToken);
 
-    await authRepository.createSession({
-      userId: user.id,
-      tokenHash,
-      userAgent: meta?.userAgent,
-      ipAddress: meta?.ipAddress,
-      expiresAt,
-    });
+    const session = await authRepository.createSession(
+      {
+        userId: user.id,
+        tokenHash,
+        userAgent: meta?.userAgent,
+        ipAddress: meta?.ipAddress,
+        expiresAt,
+      },
+      user.passwordHash,
+    );
+    if (!session) {
+      throw new UnauthorizedError("Your password was just changed. Please sign in again.");
+    }
 
     return toLoginResult(accessToken, refreshToken, user, expiresAt);
   }
 
   /**
-   * Refresh Session Workflow (with Concurrency-Safe Rotation & Reuse Detection)
-   * 1. Validates JWT signature of incoming refresh token
-   * 2. Computes SHA-256 tokenHash to lookup Session
-   * 3. Detects reuse (revokedAt != null) -> revokes ALL sessions for user
-   * 4. Checks session expiration
-   * 5. Atomically revokes old session (only if revokedAt is null) and generates new session
-   * 6. Returns new accessToken and rotated refreshToken
+   * Renews a sign-in: a new access token, and a new refresh token in place of the old one.
+   *
+   * All the refresh tokens of a device form one chain, because the next token is calculated from
+   * the one before it. That makes it safe to ask twice:
+   * - Several tabs ask at the same moment, or someone reloads the page before the answer is there:
+   *   all of them get the same new token.
+   * - The answer got lost, and the device comes back much later with its old token: nobody has used
+   *   the new one, so the device gets the one after that.
+   * - Someone used the new token, and the old one shows up as well: two people have this sign-in,
+   *   so one of them stole it. Every device is signed out.
    */
   async refreshSession(refreshToken: string, meta?: SessionMeta): Promise<RefreshSessionResult> {
-    if (!refreshToken) {
-      throw new RefreshSessionError("Refresh token is required", false);
-    }
-
-    // 1. Verify JWT signature & expiration
     try {
       verifyRefreshToken(refreshToken);
     } catch {
-      throw new RefreshSessionError("Invalid or expired refresh token", true);
+      throw new RefreshSessionError("Invalid or expired refresh token");
     }
 
-    // 2. Hash token to lookup session in DB
-    const tokenHash = hashToken(refreshToken);
-    const session = await authRepository.findSessionByTokenHash(tokenHash);
-
-    if (!session) {
-      throw new RefreshSessionError("Invalid refresh token", true);
+    for (let attempt = 1; attempt <= MAX_RENEWAL_TRIES; attempt += 1) {
+      const result = await this.tryToRenew(refreshToken, meta);
+      if (result) return result;
     }
-
-    if (session.revokedAt !== null) {
-      const GRACE_PERIOD_MS = 15 * 1000; // 15 seconds grace window for concurrent/tab requests
-      const elapsedSinceRevocation = Date.now() - new Date(session.revokedAt).getTime();
-
-      if (elapsedSinceRevocation > GRACE_PERIOD_MS) {
-        // Outside grace window: true token replay / theft attempt!
-        await authRepository.revokeAllUserSessions(session.userId);
-        throw new RefreshSessionError(
-          "Security alert: Refresh token reuse detected. All sessions have been terminated. Please log in again.",
-          true,
-        );
-      }
-
-      // Inside grace window: this token was just rotated moments ago by a concurrent request.
-      // Reject this specific request without destroying the user's entire account sessions,
-      // and without clearing the cookie the winning request just rotated.
-      throw new RefreshSessionError(
-        "Session was already refreshed from another request. Please continue using the active session.",
-        false,
-      );
-    }
-
-    // 4. Expiration check
-    if (new Date() >= session.expiresAt) {
-      throw new RefreshSessionError("Session has expired. Please log in again.", true);
-    }
-
-    // 5. User existence check
-    if (!session.user || !session.user.isEmailVerified) {
-      throw new RefreshSessionError("User not found or unverified", true);
-    }
-
-    // 6. Generate new rotated tokens
-    const newAccessToken = signAccessToken({
-      userId: session.userId,
-      tv: session.user.tokenVersion,
-    });
-    const newRefreshToken = signRefreshToken({ userId: session.userId });
-    const newTokenHash = hashToken(newRefreshToken);
-    const newExpiresAt = getTokenExpiresAt(newRefreshToken);
-
-    // 7. Concurrency-Safe Rotation:
-    // Atomically claims the session (sets revokedAt = now WHERE revokedAt IS NULL)
-    // If two requests arrive at the exact same millisecond, only ONE succeeds.
-    const rotatedSession = await authRepository.rotateSession(session.id, {
-      userId: session.userId,
-      tokenHash: newTokenHash,
-      userAgent: meta?.userAgent,
-      ipAddress: meta?.ipAddress,
-      expiresAt: newExpiresAt,
-    });
-
-    if (!rotatedSession) {
-      // Another concurrent request already claimed/rotated this token; its response
-      // carries the rotated cookie, so this one must not clear it.
-      throw new RefreshSessionError(
-        "Session was already refreshed concurrently. Please retry with the latest token.",
-        false,
-      );
-    }
-
-    return toRefreshSessionResult(newAccessToken, newRefreshToken, newExpiresAt);
+    throw new ServiceUnavailableError();
   }
 
-  /**
-   * User Logout Workflow
-   * Revokes the current session in the database if a refresh token is provided.
-   * Idempotent: always succeeds even if the token is missing or already revoked.
-   */
-  async logout(refreshToken?: string): Promise<AuthMessageDTO> {
-    if (!refreshToken) {
-      return toAuthMessageDTO("Logged out successfully");
+  /** Returns null if another request changed the session in between, so it has to start again. */
+  private async tryToRenew(
+    refreshToken: string,
+    meta: SessionMeta | undefined,
+  ): Promise<RefreshSessionResult | null> {
+    const session = await authRepository.findSessionByTokenHash(hashToken(refreshToken));
+    // Signed out, on this device or from another one
+    if (!session) throw new RefreshSessionError("Invalid refresh token");
+
+    const { user } = session;
+    if (!user?.isEmailVerified) throw new RefreshSessionError("User not found or unverified");
+
+    const newest = await this.findNewest(refreshToken, session);
+    if (new Date() >= newest.session.expiresAt) {
+      throw new RefreshSessionError("Session has expired. Please log in again.");
     }
 
-    const tokenHash = hashToken(refreshToken);
-    await authRepository.revokeSessionByTokenHash(tokenHash);
+    const isOlderToken = newest.session.id !== session.id;
+    const accessToken = signAccessToken({ userId: user.id, tv: user.tokenVersion });
+    if (isOlderToken && isWithinGrace(newest.session.createdAt)) {
+      return toRefreshSessionResult(accessToken, newest.token, newest.session.expiresAt, user.id);
+    }
 
+    const createdAt = new Date();
+    const expiresAt = refreshTokenExpiry(createdAt);
+    const nextToken = signNextRefreshToken(newest.token, { userId: user.id, createdAt, expiresAt });
+    const renewed = await authRepository.rotateSession(
+      newest.session.id,
+      {
+        userId: user.id,
+        tokenHash: hashToken(nextToken),
+        userAgent: meta?.userAgent,
+        ipAddress: meta?.ipAddress,
+        createdAt,
+        expiresAt,
+      },
+      { wasLost: isOlderToken },
+    );
+    return renewed && toRefreshSessionResult(accessToken, nextToken, expiresAt, user.id);
+  }
+
+  /** Follows the chain from the token that was sent to the one that is valid right now. */
+  private async findNewest(token: string, session: Session) {
+    // The answer with this token got lost, so the device cannot have it
+    if (session.lostAt !== null) return this.stopThief(session.userId);
+
+    const mayBeLate = session.revokedAt !== null && isWithinGrace(session.revokedAt);
+    let newest = { token, session };
+    while (newest.session.revokedAt !== null) {
+      const next = await authRepository.findNextSession(newest.session.id);
+      if (!next) throw new RefreshSessionError("Invalid refresh token");
+
+      const wasUsed = next.revokedAt !== null && next.lostAt === null;
+      if (wasUsed && !mayBeLate) return this.stopThief(session.userId);
+
+      newest = { token: signNextRefreshToken(newest.token, next), session: next };
+    }
+    return newest;
+  }
+
+  private async stopThief(userId: string): Promise<never> {
+    await authRepository.revokeAllUserSessions(userId);
+    throw new RefreshSessionError(
+      "Security alert: Refresh token reuse detected. All sessions have been terminated. Please log in again.",
+    );
+  }
+
+  /** Signs out this device. Doing it again, or without a token, is fine. */
+  async logout(refreshToken?: string): Promise<AuthMessageDTO> {
+    if (refreshToken) await authRepository.endDeviceSessions(hashToken(refreshToken));
     return toAuthMessageDTO("Logged out successfully");
   }
 
   /**
-   * Forgot Password Workflow
-   * 1. Looks up user by email.
-   * 2. If user doesn't exist: returns generic success message (anti-enumeration).
-   * 3. If user exists:
-   *    - Generates a 6-digit OTP and hashes it (HMAC-SHA-256, SEC-10).
-   *    - Sets a 10-minute expiry.
-   *    - Atomically invalidates old reset OTPs and saves the new one.
-   *    - Sends the password reset email post-commit.
-   * 4. Returns the exact same generic message.
+   * Emails a reset code and returns a token for the browser that asked. The code only works
+   * together with a token from here, so a stranger's wrong guesses do not count against the owner.
+   * An email without an account gets the same answer, with a token that leads nowhere.
    */
-  async forgotPassword(input: ForgotPasswordInput): Promise<AuthMessageDTO> {
+  async forgotPassword(input: ForgotPasswordInput): Promise<ForgotPasswordResponseDTO> {
+    const resetToken = generateBrowserToken();
+    const response = toForgotPasswordResponseDTO(resetToken);
+
     const user = await authRepository.findUserByEmail(input.email);
-
-    const genericResponse = toAuthMessageDTO(
-      "If an account exists with this email, we have sent password reset instructions.",
-    );
-
-    // If user does not exist, return generic message without sending email
-    if (!user) {
-      return genericResponse;
-    }
+    if (!user) return response;
 
     const otp = generateOTP();
-    const otpHash = hashOTP(otp, "password-reset");
-    const expiresAt = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-
-    // 1. Issue without resetting an active attempt budget (rotates, or refuses while locked or
-    //    within the SEC-01 resend cooldown)
-    const issued = await authRepository.issuePasswordResetOtp(user.id, {
-      otpHash,
-      expiresAt,
+    const { isNewCode } = await authRepository.createPasswordReset(user.id, {
+      tokenHash: hashToken(resetToken),
+      otpHash: hashOTP(otp, "password-reset"),
     });
 
-    // 2. Send email strictly AFTER database transaction commits (Rule #15); only when a code
-    //    was issued or rotated (nothing while locked or cooling down).
-    //    Best effort, not awaited: registered and unknown emails get the same response, same speed.
-    if (shouldEmailIssuedOtp(issued)) {
+    // After the commit (Rule #15) and not awaited, so it takes the same time for every email
+    if (isNewCode) {
       sendEmailInBackground("PASSWORD_RESET_OTP", { userId: user.id }, () =>
         emailService.sendPasswordResetOTP(user.email, user.name || FALLBACK_NAME, otp),
       );
     }
-
-    return genericResponse;
+    return response;
   }
 
-  /**
-   * Reset Password Workflow
-   */
+  /** Sets a new password with the emailed code. Every device is signed out. */
   async resetPassword(input: ResetPasswordInput): Promise<AuthMessageDTO> {
-    // 1. Find user along with their latest active reset record
-    const user = await authRepository.findUserWithLatestPasswordReset(input.email);
+    const reset = await authRepository.findPasswordResetByTokenHash(hashToken(input.resetToken));
 
-    if (!user) {
-      throw new BadRequestError("Invalid or expired verification code");
+    // The guess counts BEFORE the code is checked, so guesses at the same moment cannot slip through
+    if (
+      !reset ||
+      !(await authRepository.claimPasswordResetAttempt(reset)) ||
+      !otpMatches(input.otp, reset.otpHash, "password-reset")
+    ) {
+      throw new BadRequestError(RESET_CODE_REFUSED_MESSAGE);
     }
 
-    const resetRecord = user.passwordResets[0];
-    if (!resetRecord) {
-      throw new BadRequestError(OTP_UNAVAILABLE_MESSAGES.NOT_FOUND);
-    }
-
-    // 2. Atomically reserve one attempt BEFORE checking the code.
-    //    Rejects exhausted, expired, or consumed codes; concurrent submissions
-    //    can never exceed maxAttempts in total.
-    const claim = await authRepository.claimPasswordResetAttempt(resetRecord.id);
-    if (claim.status !== "CLAIMED") {
-      throw new BadRequestError(OTP_UNAVAILABLE_MESSAGES[claim.status]);
-    }
-
-    // 3. Verify OTP hash (the reserved attempt stays counted when it does not match).
-    //    SEC-10: keyed HMAC, constant-time comparison.
-    if (!otpMatches(input.otp, resetRecord.otpHash, "password-reset")) {
-      throw new BadRequestError("Invalid verification code");
-    }
-
-    // 4. Hash the new password
     const newPasswordHash = await hashPassword(input.newPassword);
-
-    // 5. Atomically consume OTP (only if still this code) + update password + revoke all sessions.
-    //    The stored hash that was just matched is passed, so a concurrent rotation makes this fail.
-    const success = await authRepository.completePasswordReset(
-      user.id,
-      resetRecord.id,
-      resetRecord.otpHash,
-      newPasswordHash,
-    );
-
-    if (!success) {
-      throw new BadRequestError(OTP_UNAVAILABLE_MESSAGES.CONSUMED);
+    if (!(await authRepository.completePasswordReset(reset, newPasswordHash))) {
+      throw new BadRequestError(RESET_CODE_REFUSED_MESSAGE);
     }
-
     return toAuthMessageDTO("Password reset successfully. Please log in again.");
   }
 

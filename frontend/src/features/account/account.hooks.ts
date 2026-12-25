@@ -49,8 +49,7 @@ export function useChangePassword(email: string) {
     mutationFn: async (input: ChangePasswordInput) => {
       await changePassword(input);
       try {
-        const { accessToken } = await signIn({ email, password: input.newPassword });
-        await startSession(queryClient, accessToken);
+        await startSession(queryClient, await signIn({ email, password: input.newPassword }));
       } catch {
         endSession(queryClient);
       }

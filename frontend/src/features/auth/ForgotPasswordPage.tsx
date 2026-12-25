@@ -26,7 +26,8 @@ export function ForgotPasswordPage() {
 
     const address = email.trim();
     request.mutate(address, {
-      onSuccess: () => void navigate("/reset-password", { state: { email: address } }),
+      onSuccess: ({ resetToken }) =>
+        void navigate("/reset-password", { state: { ...state, email: address, resetToken } }),
     });
   }
 
@@ -36,7 +37,10 @@ export function ForgotPasswordPage() {
       description="Tell us the email of your account, and we will send it a 6 digit code."
       footer={
         <p>
-          Remembered it? <TextLink to="/sign-in">Sign in</TextLink>
+          Remembered it?{" "}
+          <TextLink to="/sign-in" state={state}>
+            Sign in
+          </TextLink>
         </p>
       }
     >

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { Button } from "../../components/ui/Button";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { PasswordField } from "../../components/ui/PasswordField";
@@ -8,10 +8,9 @@ import { TextLink } from "../../components/ui/TextLink";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { errorMessage } from "../../lib/api-errors";
 import { useResetPassword } from "./auth.hooks";
-import { emailFrom } from "./auth.navigation";
+import { emailFrom, resetTokenFrom } from "./auth.navigation";
 import {
   codeError,
-  emailError,
   hasErrors,
   newPasswordError,
   onlyDigits,
@@ -26,14 +25,17 @@ export function ResetPasswordPage() {
   const { state } = useLocation();
   const navigate = useNavigate();
   const reset = useResetPassword();
-  const [email, setEmail] = useState(() => emailFrom(state));
+  const email = emailFrom(state);
+  const resetToken = resetTokenFrom(state);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
-  const [errors, setErrors] = useState<FieldErrors<"email" | "code" | "password">>({});
+  const [errors, setErrors] = useState<FieldErrors<"code" | "password">>({});
 
-  function submit(): void {
+  // The code only works in the browser that asked for it
+  if (!resetToken) return <Navigate to="/forgot-password" replace state={state} />;
+
+  function submit(resetToken: string): void {
     const found = {
-      email: emailError(email),
       code: codeError(code),
       password: newPasswordError(password),
     };
@@ -41,19 +43,29 @@ export function ResetPasswordPage() {
     if (hasErrors(found)) return;
 
     reset.mutate(
-      { email: email.trim(), otp: code, newPassword: password },
-      { onSuccess: () => void navigate("/sign-in", { state: { notice: PASSWORD_CHANGED } }) },
+      { resetToken, otp: code, newPassword: password },
+      {
+        onSuccess: () =>
+          void navigate("/sign-in", {
+            state: { ...state, resetToken: undefined, notice: PASSWORD_CHANGED },
+          }),
+      },
     );
   }
 
   return (
     <AuthPage
       title="Choose a new password"
-      description="If that email has an account, a 6 digit code is on its way. It works for 10 minutes."
+      description={
+        <>
+          If <span className="font-medium text-ink">{email}</span> has an account, a 6 digit code is
+          on its way. It works for 10 minutes. If you get more than one email, use the newest code.
+        </>
+      }
       footer={
         <p>
           No email after a minute?{" "}
-          <TextLink to="/forgot-password" state={{ email: email.trim() }}>
+          <TextLink to="/forgot-password" state={{ ...state, resetToken: undefined }}>
             Send the code again
           </TextLink>
         </p>
@@ -64,21 +76,12 @@ export function ResetPasswordPage() {
         className="flex flex-col gap-6"
         onSubmit={(event) => {
           event.preventDefault();
-          submit();
+          submit(resetToken);
         }}
       >
         {reset.isError && <FormMessage tone="error">{errorMessage(reset.error)}</FormMessage>}
 
         <div className="flex flex-col gap-4">
-          <TextField
-            label="Email"
-            type="email"
-            name="email"
-            autoComplete="email"
-            value={email}
-            error={errors.email}
-            onChange={(event) => setEmail(event.target.value)}
-          />
           <TextField
             label="Code"
             name="code"

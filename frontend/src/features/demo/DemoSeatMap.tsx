@@ -11,23 +11,20 @@ const NO_LABELS = new Map<string, string>();
 
 /** The live seat map of a run, only for watching. */
 export function DemoSeatMap({ eventId }: { eventId: string }) {
-  const { seatsById, sections, connection, clockOffset, toggle, reconnect } = useSeatPicker(
-    eventId,
-    0,
-  );
-  const serverNow = useNow() + clockOffset;
+  const { seatsById, sections, connection, toggle, reconnect } = useSeatPicker(eventId, 0);
+  const serverNow = useNow();
 
   if (!seatsById) {
-    if (connection !== "failed") return <SeatMapSkeleton />;
+    if (connection !== "reconnecting") return <SeatMapSkeleton />;
     return (
       <StateMessage
         role="alert"
         icon={WarningCircleIcon}
         title="The seat map could not be loaded"
-        description="The rush goes on without it. You can try to open the map again."
+        description="The rush goes on without it. We keep trying to open the map."
         action={
           <Button variant="secondary" onClick={reconnect}>
-            Try again
+            Try now
           </Button>
         }
       />

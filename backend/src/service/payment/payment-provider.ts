@@ -28,7 +28,9 @@ export interface CheckoutRequest {
   currency: string;
   description: string;
   /** Where the provider sends the buyer after paying. */
-  returnUrl: string;
+  successUrl: string;
+  /** Where the provider sends the buyer who goes back without paying. */
+  cancelUrl: string;
   /** When the checkout page should stop accepting money. */
   expiresAt: Date;
 }

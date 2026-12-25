@@ -23,6 +23,7 @@ export function nameError(name: string): string | undefined {
   const length = name.trim().length;
   if (length === 1) return "Use at least 2 characters";
   if (length > 50) return "Use at most 50 characters";
+  if (name.includes("://")) return "Leave out the link";
 }
 
 export function codeError(code: string): string | undefined {

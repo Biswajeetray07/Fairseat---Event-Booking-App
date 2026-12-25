@@ -13,8 +13,8 @@ export interface EmailContent {
 export class EmailService {
   private readonly transporter = nodemailer.createTransport(mailTransportOptions);
 
-  async sendVerificationOTP(to: string, name: string, otp: string): Promise<void> {
-    await this.send(to, verificationEmail(name, otp));
+  async sendVerificationOTP(to: string, otp: string): Promise<void> {
+    await this.send(to, verificationEmail(otp));
   }
 
   async sendPasswordResetOTP(to: string, name: string, otp: string): Promise<void> {

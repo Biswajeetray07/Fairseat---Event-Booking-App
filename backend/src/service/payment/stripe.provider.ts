@@ -52,7 +52,7 @@ export class StripeProvider implements PaymentProvider {
   }
 
   async createCheckout(request: CheckoutRequest) {
-    const { paymentId, amount, currency, description, returnUrl, expiresAt } = request;
+    const { paymentId, amount, currency, description, successUrl, cancelUrl, expiresAt } = request;
 
     // Stripe refuses a repeated key if anything else differs, so every value here must come
     // out the same when we ask again for the same payment
@@ -73,8 +73,8 @@ export class StripeProvider implements PaymentProvider {
         payment_intent_data: { description },
         // Always charge the price and currency from our database
         adaptive_pricing: { enabled: false },
-        success_url: returnUrl,
-        cancel_url: returnUrl,
+        success_url: successUrl,
+        cancel_url: cancelUrl,
         expires_at: Math.floor(expiresAt.getTime() / 1000),
       },
       { idempotencyKey: `checkout-${paymentId}` },

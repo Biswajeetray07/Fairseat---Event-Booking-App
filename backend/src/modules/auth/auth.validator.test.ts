@@ -52,7 +52,7 @@ const NEW_PASSWORD_FIELDS: Array<{
     schema: resetPasswordSchema,
     field: "newPassword",
     minMessage: "Password must be at least 8 characters long",
-    build: (newPassword) => ({ email: "user@example.com", otp: "123456", newPassword }),
+    build: (newPassword) => ({ resetToken: "s".repeat(43), otp: "123456", newPassword }),
   },
   {
     name: "changePasswordSchema.newPassword",
@@ -121,6 +121,27 @@ describe("password VERIFICATION fields are not limited (legacy long passwords ke
 
     expect(result.success).toBe(true);
   });
+});
+
+describe("name", () => {
+  const isAccepted = (name: string) =>
+    registerSchema.safeParse({ email: "user@example.com", password: "a-good-password", name })
+      .success;
+
+  it.each([
+    "Asha Rao",
+    "Ravi s/o Kumar",
+    "A. P. J. O'Neil-Smith",
+    "आशा राव",
+    "മലയാളം\u200D",
+    "李雷",
+  ])("accepts %s", (name) => expect(isAccepted(name)).toBe(true));
+
+  it.each([
+    ["a link", "Win at https://evil.example"],
+    ["a line break", "Asha\nYour account is locked"],
+    ["a mark that reverses the text", "Asha\u202Eoar"],
+  ])("refuses %s", (_label, name) => expect(isAccepted(name)).toBe(false));
 });
 
 describe("registration token (verify, resend-verification)", () => {

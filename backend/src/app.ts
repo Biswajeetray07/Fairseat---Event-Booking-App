@@ -7,6 +7,7 @@ import { errorMiddleware } from "./middleware/error.middleware.js";
 import { notFound } from "./middleware/not-found.js";
 import { requestLogger } from "./middleware/request-logger.js";
 import { requestMetrics } from "./middleware/request-metrics.js";
+import { serverTime } from "./middleware/server-time.js";
 import { serveWebApp } from "./middleware/web-app.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
 import { bookingsRouter, holdsRouter } from "./modules/bookings/bookings.routes.js";
@@ -39,6 +40,7 @@ if (env.TRUST_PROXY !== undefined) app.set("trust proxy", env.TRUST_PROXY);
 app.use(requestLogger);
 app.use(requestMetrics);
 app.use(cors(corsOptions));
+app.use(serverTime);
 // Before the JSON parser, because a webhook's signature needs the untouched body
 app.use("/api/webhooks", webhooksRouter);
 app.use(express.json({ limit: "100kb" }));

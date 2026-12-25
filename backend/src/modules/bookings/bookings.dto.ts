@@ -4,6 +4,7 @@ import type {
   RefundReason,
   RefundStatus,
 } from "../../generated/prisma/client.js";
+import { MIN_TIME_LEFT_MS } from "../payments/payments.constants.js";
 import type { BookingRecord } from "./bookings.repository.js";
 
 /** Prices are in the smallest unit of the currency (paise for INR). */
@@ -14,6 +15,8 @@ export interface BookingDTO {
   currency: string;
   /** When the hold runs out. Only matters while the status is PENDING. */
   expiresAt: Date;
+  /** The payment page can be opened until then, a minute before the hold runs out. */
+  payBefore: Date;
   createdAt: Date;
   event: { id: string; title: string; venue: string; city: string; startsAt: Date };
   seats: {
@@ -48,6 +51,7 @@ export function toBookingDTO(booking: BookingRecord, now = new Date()): BookingD
     total: booking.total,
     currency: booking.seats[0].seat.tier.currency,
     expiresAt: booking.expiresAt,
+    payBefore: new Date(booking.expiresAt.getTime() - MIN_TIME_LEFT_MS),
     createdAt: booking.createdAt,
     event: booking.event,
     seats: booking.seats.map(({ price, seat, ticket }) => ({

@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
-import { endSession } from "../features/auth/session";
-import { ApiError, onSessionEnd } from "../lib/api";
+import { endSession, followOtherTabs } from "../features/auth/session";
+import { ApiError, onAccountChange, onSessionEnd } from "../lib/api";
 
 /** A status like 404 or 409 is the server's answer, and asking again would not change it. */
 function isRefusal(error: Error): boolean {
@@ -18,3 +18,7 @@ export const queryClient = new QueryClient({
 
 // The server can end a sign in, for example after a password reset on another device
 onSessionEnd(() => endSession(queryClient));
+
+// Starting from scratch is the only sure way to show nothing of the account from before
+onAccountChange(() => window.location.reload());
+followOtherTabs(queryClient);

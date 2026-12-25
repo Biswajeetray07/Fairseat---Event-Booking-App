@@ -119,12 +119,15 @@ export function toLoginResult(
  */
 export interface RefreshTokenResponseDTO {
   accessToken: string;
+  /** Another tab may have signed in with another account, so the web app checks who this is. */
+  userId: string;
 }
 
-export function toRefreshTokenResponseDTO(accessToken: string): RefreshTokenResponseDTO {
-  return {
-    accessToken,
-  };
+export function toRefreshTokenResponseDTO({
+  accessToken,
+  userId,
+}: RefreshTokenResponseDTO): RefreshTokenResponseDTO {
+  return { accessToken, userId };
 }
 
 /**
@@ -136,24 +139,40 @@ export interface RefreshSessionResult {
   refreshToken: string;
   /** Equals the rotated refresh JWT's `exp` and the new Session.expiresAt. */
   refreshTokenExpiresAt: Date;
+  userId: string;
 }
 
 export function toRefreshSessionResult(
   accessToken: string,
   refreshToken: string,
   refreshTokenExpiresAt: Date,
+  userId: string,
 ): RefreshSessionResult {
   return {
     accessToken,
     refreshToken,
     refreshTokenExpiresAt,
+    userId,
+  };
+}
+
+/** Response payload for POST /api/auth/forgot-password. The same whether or not there is an account. */
+export interface ForgotPasswordResponseDTO {
+  message: string;
+  /** The browser sends it back together with the emailed code. */
+  resetToken: string;
+}
+
+export function toForgotPasswordResponseDTO(resetToken: string): ForgotPasswordResponseDTO {
+  return {
+    message: "If an account exists with this email, we have sent password reset instructions.",
+    resetToken,
   };
 }
 
 /**
  * Generic message response payload for status and action endpoints:
  * - /api/auth/logout
- * - /api/auth/forgot-password
  * - /api/auth/reset-password
  * - /api/auth/change-password
  */

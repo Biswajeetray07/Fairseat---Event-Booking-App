@@ -48,5 +48,6 @@ export function checkoutPage(payment: FakePayment): string {
           <label><input type="radio" name="webhook" value="never" /> Never</label>
         </fieldset>
         <button>Pay ${escapeHtml(amount)}</button>
-      </form>`);
+      </form>
+      <p><a href="${escapeHtml(payment.cancelUrl)}">Go back without paying</a></p>`);
 }

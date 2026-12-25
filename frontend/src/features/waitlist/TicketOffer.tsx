@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router";
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { errorMessage } from "../../lib/api-errors";
 import { formatCountdown, formatMoney } from "../../lib/format";
@@ -75,12 +76,16 @@ export function TicketOffer({ eventId, offer, serverNow }: TicketOfferProps) {
               ? "Go to your booking"
               : "Buy this ticket"}
         </Button>
-        <Button variant="secondary" disabled={isBusy} onClick={passOn}>
-          {decline.isPending ? "Passing it on" : "I do not want this ticket"}
-        </Button>
-        <p className="caption-2 text-ink-tertiary">
-          If you say no, you keep your place on the waitlist for other tickets.
-        </p>
+        <ConfirmButton
+          label="I do not want this ticket"
+          question="Pass this ticket on? It goes to the next person on the waitlist, and you cannot get it back. You keep your place for other tickets."
+          confirmLabel="Yes, pass it on"
+          cancelLabel="Keep the offer"
+          busyLabel="Passing it on"
+          isBusy={decline.isPending}
+          disabled={buy.isPending}
+          onConfirm={passOn}
+        />
       </div>
     </aside>
   );

@@ -10,7 +10,7 @@ import { useNow } from "../../hooks/useNow";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
 import { cn } from "../../lib/cn";
-import { formatCountdown, formatList, formatMoney } from "../../lib/format";
+import { formatCount, formatCountdown, formatList, formatMoney } from "../../lib/format";
 import { useSession } from "../auth/auth.hooks";
 import { isActiveHold } from "../bookings/booking-status";
 import { useBookings, useHoldSeats } from "../bookings/bookings.hooks";
@@ -44,7 +44,7 @@ function EventContent({ event }: { event: EventDetail }) {
   const { user, isLoading: isSessionLoading } = useSession();
   const picker = useSeatPicker(event.id, event.ticketLimit);
   const hold = useHoldSeats(event.id);
-  const serverNow = useNow() + picker.clockOffset;
+  const serverNow = useNow();
 
   const tiers = useMemo(
     () => new Map(event.priceTiers.map((tier) => [tier.id, tier])),
@@ -61,7 +61,7 @@ function EventContent({ event }: { event: EventDetail }) {
     [event.priceTiers],
   );
 
-  const { toggle, remove, seatsById } = picker;
+  const { toggle, seatsById } = picker;
   const { reset: clearHoldProblem } = hold;
   const toggleSeat = useCallback(
     (id: number) => {
@@ -91,22 +91,6 @@ function EventContent({ event }: { event: EventDetail }) {
   }
   const totalLabel = formatMoney(total, currency);
 
-  // Our own seats change to "held" a moment before the next page opens, which is not a loss
-  const isHolding = hold.isPending || hold.isSuccess;
-  const lostNames = (isHolding ? [] : picker.lostIds).flatMap((id) => {
-    const seat = seatsById?.get(id);
-    return seat ? [seatName(seat)] : [];
-  });
-
-  let notice: string | undefined;
-  if (lostNames.length === 1) {
-    notice = `Seat ${lostNames[0]} was just taken by someone else.`;
-  } else if (lostNames.length > 1) {
-    notice = `Seats ${formatList(lostNames)} were just taken by someone else.`;
-  } else if (picker.hitLimit) {
-    notice = `One person can pick at most ${event.ticketLimit} seats for this event.`;
-  }
-
   // ─── What the visitor already has ───
   const ownBookings = useBookings({ eventId: event.id, enabled: user !== null }).data ?? [];
   const activeHold = user
@@ -118,6 +102,30 @@ function EventContent({ event }: { event: EventDetail }) {
       .flatMap((booking) => booking.seats.filter((seat) => !seat.refund))
       .map((seat) => seat.id),
   );
+
+  // ─── Seats that are gone ───
+  // Our own seats change to "held" a moment before the next page opens, which is not a loss
+  const isHolding = hold.isPending || hold.isSuccess;
+  const lostNames = (isHolding || activeHold ? [] : picker.lostIds).flatMap((id) => {
+    const seat = seatsById?.get(id);
+    return seat && !ownSeatIds.has(id) ? [seatName(seat)] : [];
+  });
+  const hasLostSeats = lostNames.length > 0;
+  // Those get the notice below, which also says what is left
+  const holdProblem = hold.isError ? describeHoldProblem(hold.error) : undefined;
+  const problem = holdProblem?.takenSeatIds.length ? undefined : holdProblem;
+
+  let notice: string | undefined;
+  if (hasLostSeats) {
+    const lost =
+      lostNames.length === 1
+        ? `Seat ${lostNames[0]} was just taken by someone else.`
+        : `Seats ${formatList(lostNames)} were just taken by someone else.`;
+    const left = formatList(pickedSeats.map((seat) => seat.name));
+    notice = left ? `${lost} You still have ${left}.` : lost;
+  } else if (picker.hitLimit) {
+    notice = `One person can pick at most ${event.ticketLimit} seats for this event.`;
+  }
 
   // ─── Holding them ───
   const sale = saleStateAt(event, serverNow);
@@ -155,27 +163,38 @@ function EventContent({ event }: { event: EventDetail }) {
         void navigate(`/bookings/${booking.id}`);
       },
       onError: (error) => {
-        remove(describeHoldProblem(error).takenSeatIds);
+        picker.lose(describeHoldProblem(error).takenSeatIds);
         document.getElementById(HOLD_PANEL_ID)?.scrollIntoView({ block: "nearest" });
       },
     });
   }
 
-  const button: HoldButton = {
-    label: isHolding
-      ? hold.failureCount > 0
-        ? "Still trying"
-        : "Holding your seats"
-      : user
-        ? "Hold seats for 10 minutes"
-        : "Sign in to hold seats",
-    isDisabled: pickedSeats.length === 0 || !canPick || isHolding || isSessionLoading,
-    onClick: holdSeats,
-  };
-  const showMobileBar = pickedSeats.length > 0 && !activeHold && !hasToWait;
+  const button: HoldButton = hasLostSeats
+    ? {
+        // Nobody should hold fewer seats than they think, not even if they press the button in
+        // the moment in which one of them is taken. So this press holds nothing.
+        label:
+          pickedSeats.length > 0
+            ? `Go on with ${formatCount(pickedSeats.length, "seat")}`
+            : "Pick other seats",
+        isDisabled: false,
+        onClick: picker.acceptLoss,
+      }
+    : {
+        label: isHolding
+          ? hold.failureCount > 0
+            ? "Still trying"
+            : "Holding your seats"
+          : user
+            ? "Hold seats for 10 minutes"
+            : "Sign in to hold seats",
+        isDisabled: pickedSeats.length === 0 || !canPick || isHolding || isSessionLoading,
+        onClick: holdSeats,
+      };
+  const showMobileBar = (pickedSeats.length > 0 || hasLostSeats) && !activeHold && !hasToWait;
 
   return (
-    <Container className={cn("flex flex-col gap-10 pt-16", showMobileBar && "pb-20 lg:pb-0")}>
+    <Container className={cn("flex flex-col gap-10 pt-16", showMobileBar && "pb-36 lg:pb-0")}>
       <EventDetails event={event} sale={sale} />
 
       <div className="grid items-start gap-6 lg:grid-cols-12">
@@ -192,15 +211,15 @@ function EventContent({ event }: { event: EventDetail }) {
               canPick={canPick}
               onToggle={toggleSeat}
             />
-          ) : picker.connection === "failed" ? (
+          ) : picker.connection === "reconnecting" ? (
             <StateMessage
               role="alert"
               icon={WarningCircleIcon}
               title="The seat map could not be loaded"
-              description="The connection to the live seat map did not open. Your internet connection may have dropped, or the server may be busy."
+              description="Your internet connection may have dropped, or the server may be busy. We keep trying, and the map shows up as soon as it works."
               action={
                 <Button variant="secondary" onClick={picker.reconnect}>
-                  Try again
+                  Try now
                 </Button>
               }
             />
@@ -226,7 +245,7 @@ function EventContent({ event }: { event: EventDetail }) {
               totalLabel={totalLabel}
               ticketLimit={event.ticketLimit}
               notice={notice}
-              problem={hold.isError ? describeHoldProblem(hold.error) : undefined}
+              problem={problem}
               activeHold={
                 activeHold && { bookingId: activeHold.id, seatCount: activeHold.seats.length }
               }
@@ -243,7 +262,12 @@ function EventContent({ event }: { event: EventDetail }) {
       </div>
 
       {showMobileBar && (
-        <MobileHoldBar seatCount={pickedSeats.length} totalLabel={totalLabel} button={button} />
+        <MobileHoldBar
+          seatCount={pickedSeats.length}
+          totalLabel={totalLabel}
+          notice={notice}
+          button={button}
+        />
       )}
     </Container>
   );

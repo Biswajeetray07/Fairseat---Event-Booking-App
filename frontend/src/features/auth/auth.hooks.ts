@@ -28,8 +28,7 @@ export function useSignIn() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (input: SignInInput) => {
-      const { accessToken } = await signIn(input);
-      await startSession(queryClient, accessToken);
+      await startSession(queryClient, await signIn(input));
     },
   });
 }
@@ -49,9 +48,9 @@ export function useConfirmEmail() {
       registrationToken: string;
       code: string;
     }) => {
-      const { accessToken } = await confirmEmail(registrationToken, code);
+      const signedIn = await confirmEmail(registrationToken, code);
       clearPendingSignUp();
-      await startSession(queryClient, accessToken);
+      await startSession(queryClient, signedIn);
     },
   });
 }

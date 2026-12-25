@@ -4,7 +4,12 @@ import jwt from "jsonwebtoken";
 import app from "../../app.js";
 import { env } from "../../config/env.js";
 import { authRepository } from "./auth.repository.js";
-import { hashToken, verifyAccessToken, verifyRefreshToken } from "../../lib/jwt.js";
+import {
+  hashToken,
+  signNextRefreshToken,
+  verifyAccessToken,
+  verifyRefreshToken,
+} from "../../lib/jwt.js";
 import { hashPassword } from "../../lib/password.js";
 import { hashOTP } from "../../lib/otp.js";
 import { ServiceUnavailableError } from "../../errors/app.error.js";
@@ -17,16 +22,17 @@ import type { Session, User } from "../../generated/prisma/client.js";
 vi.mock("./auth.repository.js", () => ({
   authRepository: {
     findSessionByTokenHash: vi.fn(),
+    findNextSession: vi.fn(),
     revokeAllUserSessions: vi.fn(),
     rotateSession: vi.fn(),
-    revokeSessionByTokenHash: vi.fn(),
+    endDeviceSessions: vi.fn(),
     findUserByEmail: vi.fn(),
     createSession: vi.fn(),
     createPendingRegistration: vi.fn(),
     findPendingRegistrationByTokenHash: vi.fn(),
     claimPendingRegistrationAttempt: vi.fn(),
     completePendingRegistration: vi.fn(),
-    issuePasswordResetOtp: vi.fn(),
+    createPasswordReset: vi.fn(),
   },
 }));
 
@@ -84,6 +90,8 @@ function makeSession(
     ipAddress: null,
     expiresAt: new Date(Date.now() + 6 * DAY),
     revokedAt: null,
+    replacesId: null,
+    lostAt: null,
     createdAt: new Date(Date.now() - DAY),
     updatedAt: new Date(Date.now() - DAY),
     ...overrides,
@@ -159,7 +167,8 @@ describe("POST /api/auth/refresh — cookie handling", () => {
     const body = await res.json();
 
     expect(res.status).toBe(200);
-    expect(Object.keys(body.data)).toEqual(["accessToken"]);
+    expect(Object.keys(body.data).sort()).toEqual(["accessToken", "userId"]);
+    expect(body.data.userId).toBe(USER_ID);
     expect(verifyAccessToken(body.data.accessToken).userId).toBe(USER_ID);
 
     const cookies = refreshCookieHeaders(res);
@@ -235,10 +244,15 @@ describe("POST /api/auth/refresh — cookie handling", () => {
     },
   );
 
-  it("clears the cookie and revokes all sessions on reuse outside the grace window", async () => {
+  it("clears the cookie and signs out every device when a stolen token is used", async () => {
     const token = issueRefreshToken();
+    const longAgo = new Date(Date.now() - 10 * 60_000);
     mockRepo.findSessionByTokenHash.mockResolvedValue(
-      makeSession(hashToken(token), { revokedAt: new Date(Date.now() - 60_000) }),
+      makeSession(hashToken(token), { revokedAt: longAgo }),
+    );
+    // Someone has used the new token as well
+    mockRepo.findNextSession.mockResolvedValueOnce(
+      makeSession("next", { id: "next", createdAt: longAgo, revokedAt: longAgo }),
     );
 
     const res = await postAuth("refresh", token);
@@ -250,52 +264,52 @@ describe("POST /api/auth/refresh — cookie handling", () => {
     expect(isClearingCookie(cookies[0])).toBe(true);
   });
 
-  it("does not clear the cookie when the token was just rotated by another request (grace window)", async () => {
+  it("sets the same new cookie again for a tab that asks a moment later", async () => {
     const token = issueRefreshToken();
+    const justNow = new Date(Date.now() - 2_000);
+    const next = makeSession("next", {
+      id: "next",
+      createdAt: justNow,
+      expiresAt: new Date(Math.floor(Date.now() / 1000) * 1000 + 7 * DAY),
+    });
     mockRepo.findSessionByTokenHash.mockResolvedValue(
-      makeSession(hashToken(token), { revokedAt: new Date(Date.now() - 2_000) }),
+      makeSession(hashToken(token), { revokedAt: justNow }),
     );
+    mockRepo.findNextSession.mockResolvedValueOnce(next).mockResolvedValueOnce(next);
 
-    const res = await postAuth("refresh", token);
-    const body = await res.json();
+    const [first, second] = [await postAuth("refresh", token), await postAuth("refresh", token)];
 
-    expect(res.status).toBe(401);
-    expect(body.error.message).toContain("already refreshed from another request");
-    expect(refreshCookieHeaders(res)).toEqual([]);
+    expect([first.status, second.status]).toEqual([200, 200]);
+    const [cookie] = refreshCookieHeaders(first);
+    expect(cookieValue(cookie)).toBe(signNextRefreshToken(token, next));
+    expect(cookieExpires(cookie)).toEqual(next.expiresAt);
+    expect(cookieValue(refreshCookieHeaders(second)[0])).toBe(cookieValue(cookie));
+    expect(mockRepo.rotateSession).not.toHaveBeenCalled();
     expect(mockRepo.revokeAllUserSessions).not.toHaveBeenCalled();
   });
 
-  it("does not clear the cookie when this request loses the rotation race", async () => {
+  it("answers 503 and keeps the cookie if the session keeps changing", async () => {
     const token = issueRefreshToken();
     mockRepo.findSessionByTokenHash.mockResolvedValue(makeSession(hashToken(token)));
     mockRepo.rotateSession.mockResolvedValue(null);
 
     const res = await postAuth("refresh", token);
-    const body = await res.json();
 
-    expect(res.status).toBe(401);
-    expect(body.error.message).toContain("already refreshed concurrently");
+    expect(res.status).toBe(503);
     expect(refreshCookieHeaders(res)).toEqual([]);
   });
 
-  it("lets the winner of two concurrent refreshes set the cookie while the loser sends none", async () => {
+  it("cuts off a very long browser name", async () => {
     const token = issueRefreshToken();
     mockRepo.findSessionByTokenHash.mockResolvedValue(makeSession(hashToken(token)));
-    mockRepo.rotateSession
-      .mockResolvedValueOnce(makeSession("rotated"))
-      .mockResolvedValueOnce(null);
+    mockRepo.rotateSession.mockResolvedValue(makeSession("rotated"));
 
-    const responses = await Promise.all([postAuth("refresh", token), postAuth("refresh", token)]);
+    await fetch(`${baseUrl}/api/auth/refresh`, {
+      method: "POST",
+      headers: { Cookie: `refreshToken=${token}`, "User-Agent": "x".repeat(5_000) },
+    });
 
-    const winner = responses.find((r) => r.status === 200);
-    const loser = responses.find((r) => r.status === 401);
-    expect(winner).toBeDefined();
-    expect(loser).toBeDefined();
-
-    const winnerCookies = refreshCookieHeaders(winner!);
-    expect(winnerCookies).toHaveLength(1);
-    expect(isClearingCookie(winnerCookies[0])).toBe(false);
-    expect(refreshCookieHeaders(loser!)).toEqual([]);
+    expect(mockRepo.rotateSession.mock.calls[0][1].userAgent).toBe("x".repeat(300));
   });
 
   it("does not clear the cookie on ServiceUnavailableError (503)", async () => {
@@ -450,6 +464,7 @@ describe("POST /api/auth/verify — signs the new account in", () => {
       attempts: 0,
       maxAttempts: 5,
       sentAt: new Date(now - 60 * 1000),
+      emailsSent: 1,
       expiresAt: new Date(now + DAY),
       createdAt: new Date(now - 60 * 1000),
       updatedAt: new Date(now - 60 * 1000),
@@ -594,6 +609,7 @@ describe("Email delivery failure does not change auth HTTP responses (REL-01)", 
         email: "user@example.com",
         name: null,
       },
+      resendAfterMs: 60_000,
     });
     mockEmail.sendVerificationOTP.mockRejectedValueOnce(smtpDown());
 
@@ -616,18 +632,26 @@ describe("Email delivery failure does not change auth HTTP responses (REL-01)", 
     );
   });
 
-  it("POST /forgot-password returns an identical 200 body for a registered email (email failing) and an unknown one", async () => {
+  it("POST /forgot-password gives a registered email (email failing) and an unknown one the same kind of answer", async () => {
     mockRepo.findUserByEmail.mockResolvedValueOnce(makeUser());
-    mockRepo.issuePasswordResetOtp.mockResolvedValueOnce({ status: "ISSUED" });
+    mockRepo.createPasswordReset.mockResolvedValueOnce({ isNewCode: true });
     mockEmail.sendPasswordResetOTP.mockRejectedValueOnce(smtpDown());
     const registered = await post("forgot-password", { email: "user@example.com" });
 
     mockRepo.findUserByEmail.mockResolvedValueOnce(null);
     const unknown = await post("forgot-password", { email: "nobody@example.com" });
 
+    const answer = {
+      success: true,
+      data: {
+        message: "If an account exists with this email, we have sent password reset instructions.",
+        resetToken: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
+      },
+    };
     expect(registered.status).toBe(200);
     expect(unknown.status).toBe(200);
-    expect(await registered.text()).toBe(await unknown.text());
+    expect(await registered.json()).toEqual(answer);
+    expect(await unknown.json()).toEqual(answer);
     expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(1);
   });
 });
@@ -635,14 +659,13 @@ describe("Email delivery failure does not change auth HTTP responses (REL-01)", 
 describe("POST /api/auth/logout — cookie handling", () => {
   it("revokes the session and clears the cookie with the existing attributes", async () => {
     const token = issueRefreshToken();
-    mockRepo.revokeSessionByTokenHash.mockResolvedValue({ count: 1 });
 
     const res = await postAuth("logout", token);
     const body = await res.json();
 
     expect(res.status).toBe(200);
     expect(body.data.message).toBe("Logged out successfully");
-    expect(mockRepo.revokeSessionByTokenHash).toHaveBeenCalledWith(hashToken(token));
+    expect(mockRepo.endDeviceSessions).toHaveBeenCalledWith(hashToken(token));
 
     const cookies = refreshCookieHeaders(res);
     expect(cookies).toHaveLength(1);
@@ -657,7 +680,7 @@ describe("POST /api/auth/logout — cookie handling", () => {
     const res = await postAuth("logout");
 
     expect(res.status).toBe(200);
-    expect(mockRepo.revokeSessionByTokenHash).not.toHaveBeenCalled();
+    expect(mockRepo.endDeviceSessions).not.toHaveBeenCalled();
     const cookies = refreshCookieHeaders(res);
     expect(cookies).toHaveLength(1);
     expect(isClearingCookie(cookies[0])).toBe(true);

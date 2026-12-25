@@ -5,7 +5,10 @@ import { registry } from "./metrics.js";
 // Server-sent events: a response that stays open, so the server can keep sending messages.
 // The browser reads it with EventSource, which reconnects by itself.
 
-/** Regular traffic, because proxies and browsers close connections that look dead. */
+/**
+ * Regular traffic, because proxies close connections that look dead. The web app listens for it
+ * too: when it stops, the connection is broken, even if the browser has not noticed.
+ */
 const HEARTBEAT_MS = 20_000;
 
 /** A browser this far behind is disconnected. It reconnects and gets a fresh start. */
@@ -36,7 +39,7 @@ export function openEventStream(res: Response): EventStream {
   });
   res.flushHeaders();
 
-  const heartbeat = setInterval(() => res.write(": still here\n\n"), HEARTBEAT_MS);
+  const heartbeat = setInterval(() => res.write("event: heartbeat\ndata: {}\n\n"), HEARTBEAT_MS);
   openStreams.add(res);
   res.on("close", () => {
     clearInterval(heartbeat);

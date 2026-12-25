@@ -19,7 +19,8 @@ export interface FakePayment {
   amount: number;
   currency: string;
   description: string;
-  returnUrl: string;
+  successUrl: string;
+  cancelUrl: string;
   paid: boolean;
   /** Our API asked to stop taking money. */
   closed: boolean;
@@ -42,7 +43,8 @@ const checkoutRequest = z.object({
   amount: z.int().positive(),
   currency: z.string().length(3),
   description: z.string(),
-  returnUrl: z.url(),
+  successUrl: z.url(),
+  cancelUrl: z.url(),
 });
 const refundRequest = z.object({
   providerPaymentId: z.string(),
@@ -212,7 +214,7 @@ export function createFakePay({
       if (webhook === "repeated") for (let i = 0; i < 5; i += 1) void sendWebhook(payment);
       if (webhook === "late") setTimeout(() => void sendWebhook(payment), LATE_WEBHOOK_MS);
     }
-    res.redirect(303, payment.returnUrl);
+    res.redirect(303, payment.successUrl);
   });
 
   return { app, payments, problems };

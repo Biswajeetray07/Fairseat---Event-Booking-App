@@ -1,5 +1,6 @@
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { useNow } from "../../hooks/useNow";
 import { errorMessage } from "../../lib/api-errors";
@@ -43,17 +44,25 @@ export function WaitingRoomSwitch({ event }: { event: OwnEventDetail }) {
         </p>
       ) : (
         <div className="flex">
-          <Button
-            variant="secondary"
-            disabled={change.isPending}
-            onClick={() => change.mutate(!isOn)}
-          >
-            {change.isPending
-              ? "Saving"
-              : isOn
-                ? "Turn off the waiting room"
-                : "Turn on the waiting room"}
-          </Button>
+          {isOn ? (
+            <ConfirmButton
+              label="Turn off the waiting room"
+              question="Turn it off? Then everyone picks seats at the same moment when sales open, and the fastest clicks win."
+              confirmLabel="Yes, turn it off"
+              cancelLabel="Keep it on"
+              busyLabel="Saving"
+              isBusy={change.isPending}
+              onConfirm={() => change.mutate(false)}
+            />
+          ) : (
+            <Button
+              variant="secondary"
+              disabled={change.isPending}
+              onClick={() => change.mutate(true)}
+            >
+              {change.isPending ? "Saving" : "Turn on the waiting room"}
+            </Button>
+          )}
         </div>
       )}
     </section>

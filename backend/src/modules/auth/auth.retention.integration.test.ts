@@ -69,6 +69,7 @@ async function remainingSessionIds(userId: string): Promise<Set<string>> {
 
 type OtpRow = {
   userId: string;
+  tokenHash: string;
   otpHash: string;
   expiresAt: Date;
   consumedAt?: Date | null;
@@ -79,26 +80,29 @@ type OtpRow = {
 function otpFixtures(userId: string, cutoff: Date) {
   const past = new Date(cutoff.getTime() - HOUR_MS);
   const future = new Date(cutoff.getTime() + 10 * MINUTE_MS);
+  const row = (name: string) => ({
+    userId,
+    tokenHash: `${TEST_PREFIX}${randomUUID()}`,
+    otpHash: `data07-${name}`,
+  });
   return {
     expiredConsumed: {
-      userId,
-      otpHash: "data07-expired-consumed",
+      ...row("expired-consumed"),
       expiresAt: past,
       consumedAt: new Date(past.getTime() - MINUTE_MS),
     },
-    expiredUnconsumed: { userId, otpHash: "data07-expired-unconsumed", expiresAt: past },
+    expiredUnconsumed: { ...row("expired-unconsumed"), expiresAt: past },
     unexpiredConsumed: {
-      userId,
-      otpHash: "data07-unexpired-consumed",
+      ...row("unexpired-consumed"),
       expiresAt: future,
       consumedAt: new Date(cutoff.getTime() - MINUTE_MS),
     },
     boundaryConsumed: {
-      userId,
-      otpHash: "data07-boundary-consumed",
+      ...row("boundary-consumed"),
       expiresAt: new Date(cutoff.getTime()),
       consumedAt: new Date(cutoff.getTime() - MINUTE_MS),
     },
+    active: { ...row("active"), expiresAt: future, attempts: 2 },
   } satisfies Record<string, OtpRow>;
 }
 
@@ -174,17 +178,16 @@ describe("DATA-07 session retention cleanup (real PostgreSQL)", { timeout: 60_00
   it("keeps an unexpired revoked session, so refresh-token reuse detection still fires after cleanup", async () => {
     const user = await createUser();
     const token = signRefreshToken({ userId: user.id });
-    const tokenExpiresAt = getTokenExpiresAt(token);
-    expect(tokenExpiresAt.getTime()).toBeGreaterThan(Date.now());
 
-    // The presented token was rotated away a minute ago (outside the 15s grace window)
-    const rotatedAway = await prisma.session.create({
-      data: {
-        userId: user.id,
-        tokenHash: hashToken(token),
-        expiresAt: tokenExpiresAt,
-        revokedAt: new Date(Date.now() - MINUTE_MS),
-      },
+    // The token was swapped for a new one 10 minutes ago, and the new one was used since then
+    const replaced = await prisma.session.create({
+      data: { userId: user.id, tokenHash: hashToken(token), expiresAt: getTokenExpiresAt(token) },
+    });
+    const { refreshToken } = await authService.refreshSession(token);
+    await authService.refreshSession(refreshToken);
+    await prisma.session.update({
+      where: { id: replaced.id },
+      data: { revokedAt: new Date(Date.now() - 10 * MINUTE_MS) },
     });
     const currentSession = await createSession(
       user.id,
@@ -198,7 +201,7 @@ describe("DATA-07 session retention cleanup (real PostgreSQL)", { timeout: 60_00
     expect(result).not.toBeNull();
 
     const afterCleanup = await remainingSessionIds(user.id);
-    expect(afterCleanup.has(rotatedAway.id)).toBe(true);
+    expect(afterCleanup.has(replaced.id)).toBe(true);
     expect(afterCleanup.has(currentSession.id)).toBe(true);
     expect(afterCleanup.has(expiredSession.id)).toBe(false);
 
@@ -342,14 +345,7 @@ describe("DATA-07 password reset retention cleanup (real PostgreSQL)", { timeout
     const expiredUnconsumed = await prisma.passwordReset.create({ data: fx.expiredUnconsumed });
     const unexpiredConsumed = await prisma.passwordReset.create({ data: fx.unexpiredConsumed });
     const boundary = await prisma.passwordReset.create({ data: fx.boundaryConsumed });
-    const active = await prisma.passwordReset.create({
-      data: {
-        userId: user.id,
-        otpHash: "data07-active",
-        expiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
-        attempts: 2,
-      },
-    });
+    const active = await prisma.passwordReset.create({ data: fx.active });
 
     const deleted = await authRepository.deleteExpiredPasswordResets(cutoff);
     expect(deleted).toBeGreaterThanOrEqual(2);
@@ -371,75 +367,26 @@ describe("DATA-07 password reset retention cleanup (real PostgreSQL)", { timeout
     expect(keptActive.otpHash).toBe("data07-active");
   });
 
-  it("leaves rotation and attempt counting unchanged for an active code after cleanup", async () => {
+  it("the scheduled run keeps codes for a day, because their guesses still count", async () => {
     const user = await createUser();
-    const cutoff = new Date();
-    const fx = otpFixtures(user.id, cutoff);
-    await prisma.passwordReset.create({ data: fx.expiredConsumed });
-    await prisma.passwordReset.create({ data: fx.expiredUnconsumed });
-    const active = await prisma.passwordReset.create({
+    const now = new Date();
+    const { expiredUnconsumed } = otpFixtures(user.id, now);
+    const recent = await prisma.passwordReset.create({
+      data: { ...expiredUnconsumed, attempts: 5 },
+    });
+    const old = await prisma.passwordReset.create({
       data: {
-        userId: user.id,
-        otpHash: "data07-active",
-        expiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
-        attempts: 2,
-        // SEC-01: sent before the resend cooldown, so the reissue below may rotate it
-        sentAt: new Date(cutoff.getTime() - 2 * MINUTE_MS),
+        ...expiredUnconsumed,
+        tokenHash: `${TEST_PREFIX}${randomUUID()}`,
+        expiresAt: new Date(now.getTime() - 25 * HOUR_MS),
       },
     });
 
-    await runRetentionCleanup(cutoff);
+    await runRetentionCleanup(now);
 
-    const issued = await authRepository.issuePasswordResetOtp(user.id, {
-      otpHash: "data07-rotated",
-      expiresAt: new Date(Date.now() + 10 * MINUTE_MS),
+    expect(await prisma.passwordReset.findUnique({ where: { id: recent.id } })).toMatchObject({
+      attempts: 5,
     });
-    expect(issued).toEqual({ status: "ROTATED" });
-
-    const rotated = await prisma.passwordReset.findUniqueOrThrow({ where: { id: active.id } });
-    expect(rotated.otpHash).toBe("data07-rotated");
-    expect(rotated.attempts).toBe(2);
-    expect(rotated.consumedAt).toBeNull();
-    expect(await prisma.passwordReset.count({ where: { userId: user.id } })).toBe(1);
-
-    await expect(authRepository.claimPasswordResetAttempt(active.id)).resolves.toEqual({
-      status: "CLAIMED",
-    });
-    const claimed = await prisma.passwordReset.findUniqueOrThrow({ where: { id: active.id } });
-    expect(claimed.attempts).toBe(3);
-  });
-
-  it("leaves the lock unchanged for an exhausted active code after cleanup", async () => {
-    const user = await createUser();
-    const cutoff = new Date();
-    const fx = otpFixtures(user.id, cutoff);
-    await prisma.passwordReset.create({ data: fx.expiredUnconsumed });
-    const exhausted = await prisma.passwordReset.create({
-      data: {
-        userId: user.id,
-        otpHash: "data07-exhausted",
-        expiresAt: new Date(cutoff.getTime() + 10 * MINUTE_MS),
-        attempts: 5,
-        maxAttempts: 5,
-      },
-    });
-
-    await runRetentionCleanup(cutoff);
-
-    const issued = await authRepository.issuePasswordResetOtp(user.id, {
-      otpHash: "data07-should-not-apply",
-      expiresAt: new Date(Date.now() + 10 * MINUTE_MS),
-    });
-    expect(issued).toEqual({ status: "LOCKED" });
-
-    const unchanged = await prisma.passwordReset.findUniqueOrThrow({ where: { id: exhausted.id } });
-    expect(unchanged.otpHash).toBe("data07-exhausted");
-    expect(unchanged.attempts).toBe(5);
-    expect(unchanged.consumedAt).toBeNull();
-    expect(await prisma.passwordReset.count({ where: { userId: user.id } })).toBe(1);
-
-    await expect(authRepository.claimPasswordResetAttempt(exhausted.id)).resolves.toEqual({
-      status: "EXHAUSTED",
-    });
+    expect(await prisma.passwordReset.findUnique({ where: { id: old.id } })).toBeNull();
   });
 });

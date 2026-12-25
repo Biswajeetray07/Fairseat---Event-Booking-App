@@ -1,6 +1,7 @@
 import { useLocation } from "react-router";
 import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { errorMessage } from "../../lib/api-errors";
@@ -63,18 +64,15 @@ function OwnPlace({ eventId, serverNow }: WaitlistPanelProps) {
       {isWaiting && <FormMessage tone="success">{describePlace(place.data)}</FormMessage>}
       {change.isError && <FormMessage tone="error">{errorMessage(change.error)}</FormMessage>}
       {isWaiting ? (
-        <div className="flex flex-col gap-2">
-          <Button
-            variant="secondary"
-            disabled={change.isPending}
-            onClick={() => change.mutate("leave")}
-          >
-            {change.isPending ? "Leaving the waitlist" : "Leave the waitlist"}
-          </Button>
-          <p className="caption-2 text-ink-tertiary">
-            If you leave and join again, you start at the back.
-          </p>
-        </div>
+        <ConfirmButton
+          label="Leave the waitlist"
+          question="Give up your place? If you join again, you start at the back."
+          confirmLabel="Yes, leave"
+          cancelLabel="Stay on it"
+          busyLabel="Leaving the waitlist"
+          isBusy={change.isPending}
+          onConfirm={() => change.mutate("leave")}
+        />
       ) : (
         <Button disabled={change.isPending} onClick={() => change.mutate("join")}>
           {change.isPending ? "Joining the waitlist" : "Join the waitlist"}

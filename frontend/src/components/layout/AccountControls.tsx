@@ -1,6 +1,6 @@
 import { Link, useLocation } from "react-router";
 import { useSession, useSignOut } from "../../features/auth/auth.hooks";
-import { isAuthPath } from "../../features/auth/auth.navigation";
+import { isAuthPath, pathOf } from "../../features/auth/auth.navigation";
 import { Button } from "../ui/Button";
 import { ButtonLink } from "../ui/ButtonLink";
 import { Skeleton } from "../ui/Skeleton";
@@ -23,9 +23,7 @@ export function AccountControls({ layout, onNavigate }: AccountControlsProps) {
 
   if (!user) {
     // After signing in, the visitor comes back to the page they are on now
-    const state = isAuthPath(location.pathname)
-      ? location.state
-      : { from: location.pathname + location.search };
+    const state = isAuthPath(location.pathname) ? location.state : { from: pathOf(location) };
 
     return (
       <div className={isMenu ? "flex flex-col gap-2" : "flex"}>

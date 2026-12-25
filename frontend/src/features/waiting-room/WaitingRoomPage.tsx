@@ -1,8 +1,8 @@
 import { ArrowLeftIcon, UsersThreeIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { Container } from "../../components/ui/Container";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { Skeleton } from "../../components/ui/Skeleton";
@@ -28,32 +28,6 @@ function tabTitle(status: WaitingRoomStatus | undefined, ahead: number | null): 
   return "Waiting room";
 }
 
-/** Leaving cannot be undone, so it takes a second click. */
-function LeaveButton({ isLeaving, onLeave }: { isLeaving: boolean; onLeave: () => void }) {
-  const [isAsking, setIsAsking] = useState(false);
-
-  if (!isAsking) {
-    return (
-      <Button variant="secondary" onClick={() => setIsAsking(true)}>
-        Leave the line
-      </Button>
-    );
-  }
-  return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface-subtle p-4">
-      <p className="body-2">Give up your place? You can only join again at the back.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button disabled={isLeaving} onClick={onLeave}>
-          {isLeaving ? "Leaving" : "Yes, leave"}
-        </Button>
-        <Button variant="secondary" disabled={isLeaving} onClick={() => setIsAsking(false)}>
-          Stay in line
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 function PageSkeleton() {
   return (
     <div role="status" aria-label="Loading the waiting room" className="flex flex-col gap-3">
@@ -67,15 +41,13 @@ function PageSkeleton() {
 
 function WaitingRoomContent({ event }: { event: EventDetail }) {
   const navigate = useNavigate();
-  const now = useNow();
-  const hasEnded = now >= Date.parse(event.startsAt);
+  const serverNow = useNow();
+  const hasEnded = serverNow >= Date.parse(event.startsAt);
   const progress = useWaitingRoomProgress(event.id, !hasEnded);
   const query = useWaitingRoom(event.id, { enabled: true, progress });
   const change = useChangeWaitingRoom(event.id);
 
   const room = query.data;
-  const clockOffset = room ? Date.parse(room.serverTime) - query.dataUpdatedAt : 0;
-  const serverNow = now + clockOffset;
   const status = room && statusAt(room, serverNow);
   const ahead = room ? peopleAhead(room, progress) : null;
   usePageTitle(tabTitle(status, ahead));
@@ -161,9 +133,14 @@ function WaitingRoomContent({ event }: { event: EventDetail }) {
         )}
         {status === "INSIDE" && <ButtonLink to={eventPath}>Pick your seats</ButtonLink>}
         {hasPlace && !isSoldOut && (
-          <LeaveButton
-            isLeaving={change.isPending && change.variables === "leave"}
-            onLeave={() => change.mutate("leave")}
+          <ConfirmButton
+            label="Leave the line"
+            question="Give up your place? You can only join again at the back."
+            confirmLabel="Yes, leave"
+            cancelLabel="Stay in line"
+            busyLabel="Leaving"
+            isBusy={change.isPending && change.variables === "leave"}
+            onConfirm={() => change.mutate("leave")}
           />
         )}
         {(!hasPlace || (isSoldOut && status !== "INSIDE")) && (

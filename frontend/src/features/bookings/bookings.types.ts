@@ -43,6 +43,8 @@ export interface Booking {
   currency: string;
   /** When the hold runs out. Only matters while the status is PENDING. */
   expiresAt: string;
+  /** The payment page can be opened until then. */
+  payBefore: string;
   event: { id: string; title: string; venue: string; city: string; startsAt: string };
   seats: BookedSeat[];
   /** True for a ticket that someone else returned. */

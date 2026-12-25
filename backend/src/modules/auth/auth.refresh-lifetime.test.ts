@@ -27,7 +27,7 @@ vi.mock("./auth.repository.js", () => ({
     findSessionByTokenHash: vi.fn(),
     rotateSession: vi.fn(),
     revokeAllUserSessions: vi.fn(),
-    revokeSessionByTokenHash: vi.fn(),
+    endDeviceSessions: vi.fn(),
   },
 }));
 
@@ -82,6 +82,8 @@ function makeSession(
     ipAddress: null,
     expiresAt: EXPECTED_EXPIRY,
     revokedAt: null,
+    replacesId: null,
+    lostAt: null,
     createdAt: new Date(NOW.getTime() - DAY),
     updatedAt: new Date(NOW.getTime() - DAY),
     ...overrides,
@@ -233,17 +235,6 @@ describe("Refresh lifetime follows JWT_REFRESH_EXPIRES_IN (non-default: 90m)", (
     expect(mockRepo.rotateSession).not.toHaveBeenCalled();
   });
 
-  it("keeps AUTH-02 intact: a lost rotation race does not touch the cookie", async () => {
-    const token = legacySevenDayToken();
-    mockRepo.findSessionByTokenHash.mockResolvedValue(makeSession(hashToken(token)));
-    mockRepo.rotateSession.mockResolvedValue(null);
-
-    const res = await postAuth("refresh", token);
-
-    expect(res.status).toBe(401);
-    expect(res.headers.getSetCookie().filter((c) => c.startsWith("refreshToken="))).toEqual([]);
-  });
-
   it("keeps AUTH-01 intact: two same-second logins get distinct tokens, both with the configured expiry", async () => {
     const [first, second] = [await login(), await login()];
 
@@ -259,8 +250,6 @@ describe("Refresh lifetime follows JWT_REFRESH_EXPIRES_IN (non-default: 90m)", (
   });
 
   it("logout still clears the refresh cookie", async () => {
-    mockRepo.revokeSessionByTokenHash.mockResolvedValue({ count: 1 });
-
     const res = await postAuth("logout", legacySevenDayToken());
 
     expect(res.status).toBe(200);

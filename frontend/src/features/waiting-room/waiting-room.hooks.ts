@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { apiUrl } from "../../lib/api";
+import { openLiveStream } from "../../lib/live-stream";
 import { RETRY_SAFELY } from "../../lib/retry";
 import { hasNewsFor } from "./turn";
 import { changeWaitingRoom, fetchWaitingRoom, type WaitingRoomAction } from "./waiting-room.api";
@@ -79,14 +79,12 @@ export function useWaitingRoomProgress(
   useEffect(() => {
     if (!enabled) return;
 
-    // The browser reconnects by itself, and the server then sends the latest news again
-    const source = new EventSource(
-      apiUrl(`/api/events/${encodeURIComponent(eventId)}/waiting-room/stream`),
-    );
-    source.addEventListener("progress", (message) => {
-      setProgress(JSON.parse(message.data) as WaitingRoomProgress);
+    // Every new connection starts with the latest news
+    return openLiveStream(`/api/events/${encodeURIComponent(eventId)}/waiting-room/stream`, {
+      handlers: {
+        progress: (json) => setProgress(JSON.parse(json) as WaitingRoomProgress),
+      },
     });
-    return () => source.close();
   }, [eventId, enabled]);
 
   return progress;

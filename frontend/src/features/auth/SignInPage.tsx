@@ -79,7 +79,10 @@ export function SignInPage() {
             onChange={(event) => setPassword(event.target.value)}
           />
           <p className="body-6">
-            <TextLink to="/forgot-password" state={{ email: email.trim() }}>
+            <TextLink
+              to="/forgot-password"
+              state={{ ...state, notice: undefined, email: email.trim() }}
+            >
               Forgot your password?
             </TextLink>
           </p>

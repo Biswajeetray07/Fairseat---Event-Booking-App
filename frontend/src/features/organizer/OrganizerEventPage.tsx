@@ -1,8 +1,7 @@
 import { CalendarBlankIcon, MapPinIcon, TicketIcon } from "@phosphor-icons/react";
-import { useState } from "react";
 import { useParams } from "react-router";
-import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { errorMessage } from "../../lib/api-errors";
@@ -19,7 +18,6 @@ import { WaitingRoomSwitch } from "./WaitingRoomSwitch";
 /** A draft's own actions: change it, or make it public after a second look. */
 function DraftActions({ event }: { event: OwnEventDetail }) {
   const publish = usePublishEvent(event.id);
-  const [isAskingToConfirm, setIsAskingToConfirm] = useState(false);
 
   return (
     <section
@@ -36,30 +34,21 @@ function DraftActions({ event }: { event: OwnEventDetail }) {
 
       {publish.isError && <FormMessage tone="error">{errorMessage(publish.error)}</FormMessage>}
 
-      {isAskingToConfirm ? (
-        <div className="flex flex-col gap-3">
-          <p className="body-2">Publish it now? This cannot be undone.</p>
-          <div className="flex flex-wrap gap-2">
-            <Button disabled={publish.isPending} onClick={() => publish.mutate()}>
-              {publish.isPending ? "Publishing your event" : "Yes, publish it"}
-            </Button>
-            <Button
-              variant="secondary"
-              disabled={publish.isPending}
-              onClick={() => setIsAskingToConfirm(false)}
-            >
-              Not yet
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => setIsAskingToConfirm(true)}>Publish this event</Button>
-          <ButtonLink to={`/organizer/events/${event.id}/edit`} variant="secondary">
-            Change the draft
-          </ButtonLink>
-        </div>
-      )}
+      <div className="flex flex-wrap gap-2">
+        <ConfirmButton
+          label="Publish this event"
+          variant="primary"
+          question="Publish it now? This cannot be undone."
+          confirmLabel="Yes, publish it"
+          cancelLabel="Not yet"
+          busyLabel="Publishing your event"
+          isBusy={publish.isPending}
+          onConfirm={() => publish.mutate()}
+        />
+        <ButtonLink to={`/organizer/events/${event.id}/edit`} variant="secondary">
+          Change the draft
+        </ButtonLink>
+      </div>
     </section>
   );
 }

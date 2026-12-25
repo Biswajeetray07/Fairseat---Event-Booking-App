@@ -1,11 +1,13 @@
 import { env } from "../../config/env.js";
 import type { EmailKind } from "../../generated/prisma/client.js";
 import type { EmailContent } from "../../service/email/email.service.js";
+import { passwordChangedEmail } from "../../templates/email/password-changed.template.js";
 import { paymentRefundedEmail } from "../../templates/email/payment-refunded.template.js";
 import { ticketOfferEmail } from "../../templates/email/ticket-offer.template.js";
 import { ticketSoldEmail } from "../../templates/email/ticket-sold.template.js";
 import { paymentsRepository } from "../payments/payments.repository.js";
 import { returnOffersRepository } from "../return-offers/return-offers.repository.js";
+import { userRepository } from "../user/user.repository.js";
 
 export interface PreparedEmail {
   to: string;
@@ -28,7 +30,25 @@ export async function prepareEmail(
   kind: EmailKind,
   subjectId: string,
 ): Promise<PreparedEmail | null> {
-  return kind === "TICKET_OFFER" ? prepareOffer(subjectId) : prepareRefund(subjectId);
+  switch (kind) {
+    case "TICKET_OFFER":
+      return prepareOffer(subjectId);
+    case "PASSWORD_CHANGED":
+      return preparePasswordChange(subjectId);
+    case "TICKET_SOLD":
+    case "PAYMENT_REFUNDED":
+      return prepareRefund(subjectId);
+  }
+}
+
+async function preparePasswordChange(subjectId: string): Promise<PreparedEmail | null> {
+  const [userId] = subjectId.split(":");
+  const user = await userRepository.findById(userId);
+  if (!user) return null;
+  return {
+    to: user.email,
+    content: passwordChangedEmail(user.name || FALLBACK_NAME, pageUrl("/forgot-password")),
+  };
 }
 
 async function prepareOffer(offerId: string): Promise<PreparedEmail | null> {

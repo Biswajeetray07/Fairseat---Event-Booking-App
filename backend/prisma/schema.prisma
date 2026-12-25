@@ -62,6 +62,7 @@ model PendingRegistration {
   attempts      Int      @default(0)
   maxAttempts   Int      @default(5)
   sentAt        DateTime @default(now()) @db.Timestamptz(3)
+  emailsSent    Int      @default(1)
   expiresAt     DateTime @db.Timestamptz(3)
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime @updatedAt @db.Timestamptz(3)
@@ -73,17 +74,23 @@ model PendingRegistration {
 
 /// One signed-in device. Only the hash of its refresh token is stored.
 model Session {
-  id        String    @id @default(uuid())
-  userId    String
+  id         String    @id @default(uuid())
+  userId     String
   /// Stays the same when a sign in is renewed, which replaces the session
-  deviceId  String    @default(uuid())
-  tokenHash String    @unique
-  userAgent String?
-  ipAddress String?
-  expiresAt DateTime  @db.Timestamptz(3)
-  revokedAt DateTime? @db.Timestamptz(3)
-  createdAt DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  deviceId   String    @default(uuid())
+  tokenHash  String    @unique
+  userAgent  String?
+  ipAddress  String?
+  expiresAt  DateTime  @db.Timestamptz(3)
+  /// Set when another session took the place of this one
+  revokedAt  DateTime? @db.Timestamptz(3)
+  /// The session before this one. Unique, so a session can only be replaced once.
+  replacesId String?   @unique
+  /// Set when the device came back with an older token, so the answer with this one got lost.
+  /// Nobody should have it, and whoever uses it stole it.
+  lostAt     DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @db.Timestamptz(3)
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -92,9 +99,12 @@ model Session {
   @@map("sessions")
 }
 
+/// One browser that asked for a reset code. Wrong guesses in one browser do not count in another.
 model PasswordReset {
   id          String    @id @default(uuid())
   userId      String
+  /// The browser keeps the token, and we keep its hash
+  tokenHash   String    @unique
   otpHash     String
   attempts    Int       @default(0)
   maxAttempts Int       @default(5)
@@ -636,6 +646,8 @@ enum EmailKind {
   TICKET_SOLD
   /// They paid, but could not have the seats. About a Refund.
   PAYMENT_REFUNDED
+  /// About a User. Their token version follows after a colon, so every change gets its own email.
+  PASSWORD_CHANGED
 }
 
 enum EmailStatus {

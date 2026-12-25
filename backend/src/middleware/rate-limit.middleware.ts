@@ -1,7 +1,9 @@
 import type { Request, RequestHandler, Response } from "express";
 import { env } from "../config/env.js";
 import { TooManyRequestsError } from "../errors/app.error.js";
+import { clientNetwork } from "../lib/client-network.js";
 import { logger } from "../lib/logger.js";
+import { waitTime } from "../lib/wait-time.js";
 import { rateLimits, type RateLimit } from "../service/rate-limit/rate-limit.service.js";
 
 /** The name is also shown in the logs. */
@@ -24,7 +26,7 @@ export function rateLimit({ key, ...limit }: RateLimitOptions): RequestHandler {
     next(
       new TooManyRequestsError(
         refused.retryAfterMs / 1000,
-        "Too many requests. Please try again later.",
+        `Too many requests. Please try again in ${waitTime(refused.retryAfterMs)}.`,
       ),
     );
   };
@@ -32,7 +34,7 @@ export function rateLimit({ key, ...limit }: RateLimitOptions): RequestHandler {
 
 /** Behind a proxy this is only correct when TRUST_PROXY is set. */
 export function clientIp(req: Request): string {
-  return req.ip ?? "unknown";
+  return clientNetwork(req.ip ?? "unknown");
 }
 
 /** For limits per person. Only works after authenticate. */

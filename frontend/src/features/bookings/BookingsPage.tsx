@@ -1,17 +1,16 @@
 import { TicketIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { useState } from "react";
 import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
 import { Container } from "../../components/ui/Container";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { StateMessage } from "../../components/ui/StateMessage";
+import { useNow } from "../../hooks/useNow";
 import { usePageTitle } from "../../hooks/usePageTitle";
 import { BookingRow } from "./BookingRow";
 import { useBookings } from "./bookings.hooks";
 
 function BookingList() {
-  // Read once, so every row compares against the same moment
-  const [now] = useState(() => Date.now());
+  const now = useNow();
   const bookings = useBookings({});
 
   if (bookings.isPending) {

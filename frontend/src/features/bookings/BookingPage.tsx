@@ -1,9 +1,9 @@
 import { ReceiptXIcon, WarningCircleIcon } from "@phosphor-icons/react";
-import { useState } from "react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
+import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { Container } from "../../components/ui/Container";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { Skeleton } from "../../components/ui/Skeleton";
@@ -13,39 +13,50 @@ import { usePageTitle } from "../../hooks/usePageTitle";
 import { ApiError } from "../../lib/api";
 import { formatCountdown, formatMoney } from "../../lib/format";
 import { statusAt } from "./booking-status";
-import { headingOf, viewOf } from "./booking-view";
+import { headingOf, mayHavePaid, viewOf } from "./booking-view";
 import { useBooking, useReleaseBooking, useStartPayment } from "./bookings.hooks";
 import type { Booking } from "./bookings.types";
 import { BookingSummary } from "./BookingSummary";
-import { hasVisitedCheckout, rememberCheckoutVisit } from "./checkout-visits";
 
-interface BookingContentProps {
-  booking: Booking;
-  hasBeenToCheckout: boolean;
-  onCheckoutVisit: () => void;
+/** The question before giving seats back, which differs for a ticket from the waitlist. */
+function releaseTexts(booking: Booking) {
+  const refund = mayHavePaid(booking)
+    ? " If you have already paid, you get a full refund and no tickets."
+    : "";
+  return booking.fromWaitlist
+    ? {
+        label: "I do not want this ticket",
+        question: `Pass this ticket on? It goes to the next person on the waitlist, and you cannot get it back. You keep your place for other tickets.${refund}`,
+        confirmLabel: "Yes, pass it on",
+        cancelLabel: "Keep it",
+        busyLabel: "Passing it on",
+      }
+    : {
+        label: "Release these seats",
+        question: `Release your seats? Others can take them at once. It also counts as one of the 3 times you can hold seats for an event in an hour without paying.${refund}`,
+        confirmLabel: "Yes, release them",
+        cancelLabel: "Keep my seats",
+        busyLabel: "Releasing your seats",
+      };
 }
 
-function BookingContent({ booking, hasBeenToCheckout, onCheckoutVisit }: BookingContentProps) {
+function BookingContent({ booking, hasJustPaid }: { booking: Booking; hasJustPaid: boolean }) {
   const now = useNow();
   const release = useReleaseBooking(booking.id);
   const payment = useStartPayment(booking.id);
 
   const isHeld = statusAt(booking, now) === "PENDING";
-  const view = viewOf(booking, now, hasBeenToCheckout);
+  // The server refuses it then, so the page says so before anyone tries
+  const isTooLateToPay = now >= Date.parse(booking.payBefore);
+  const view = viewOf(booking, now, hasJustPaid);
   const { title, text } = headingOf(booking, view, isHeld);
-  const isLeaving = payment.isPending || payment.isSuccess;
+  const isLeaving = payment.isPending || Boolean(payment.data?.checkoutUrl);
   const hasTickets = booking.seats.some((seat) => !seat.refund);
-  const releaseLabel = booking.fromWaitlist
-    ? { idle: "I do not want this ticket", busy: "Passing it on" }
-    : { idle: "Release these seats", busy: "Releasing your seats" };
 
   function openCheckout(): void {
     payment.mutate(undefined, {
       onSuccess: ({ checkoutUrl }) => {
-        if (!checkoutUrl) return;
-        rememberCheckoutVisit(booking.id);
-        onCheckoutVisit();
-        window.location.assign(checkoutUrl);
+        if (checkoutUrl) window.location.assign(checkoutUrl);
       },
     });
   }
@@ -84,7 +95,7 @@ function BookingContent({ booking, hasBeenToCheckout, onCheckoutVisit }: Booking
           <div className="flex flex-col gap-2">
             <Button
               variant={view === "pay" ? "primary" : "secondary"}
-              disabled={isLeaving}
+              disabled={isLeaving || isTooLateToPay}
               onClick={openCheckout}
             >
               {isLeaving
@@ -93,25 +104,23 @@ function BookingContent({ booking, hasBeenToCheckout, onCheckoutVisit }: Booking
                   ? `Pay ${formatMoney(booking.total, booking.currency)}`
                   : "Not paid yet? Open the payment page again"}
             </Button>
-            <Button
-              variant="secondary"
-              disabled={release.isPending || isLeaving}
-              onClick={() => release.mutate()}
-            >
-              {release.isPending ? releaseLabel.busy : releaseLabel.idle}
-            </Button>
-            {view === "confirming" && (
-              <p className="caption-2 text-ink-secondary">
-                If you have already paid and you still press this, you will get a full refund and no
-                tickets.
-              </p>
+            {isTooLateToPay && view === "pay" && (
+              <FormMessage tone="info">
+                There is less than a minute left, which is too short to pay.{" "}
+                {booking.fromWaitlist
+                  ? "When the time is up, the ticket goes to the next person on the waitlist."
+                  : "When the time is up, the seats are back on sale and you can pick them again."}
+              </FormMessage>
             )}
+            <ConfirmButton
+              {...releaseTexts(booking)}
+              isBusy={release.isPending}
+              disabled={isLeaving}
+              onConfirm={() => release.mutate()}
+            />
             <p className="caption-2 text-ink-tertiary">
               You pay on a test page, and no real money moves. If it asks for a card, use a test
-              card and never a real one.{" "}
-              {booking.fromWaitlist
-                ? "If you do not want the ticket, you keep your place on the waitlist."
-                : "Releasing counts as one of the 3 times you can hold seats for an event in an hour without paying."}
+              card and never a real one.
             </p>
           </div>
         )}
@@ -158,8 +167,10 @@ function BookingPageSkeleton() {
 }
 
 function BookingLoader({ id }: { id: string }) {
-  const [hasBeenToCheckout, setHasBeenToCheckout] = useState(() => hasVisitedCheckout(id));
-  const booking = useBooking(id, hasBeenToCheckout);
+  // The address that the payment page sends buyers to after paying. It is not a proof.
+  const [searchParams] = useSearchParams();
+  const hasJustPaid = searchParams.get("checkout") === "done";
+  const booking = useBooking(id, hasJustPaid);
   usePageTitle("Your booking");
 
   if (booking.isPending) return <BookingPageSkeleton />;
@@ -192,13 +203,7 @@ function BookingLoader({ id }: { id: string }) {
     );
   }
 
-  return (
-    <BookingContent
-      booking={booking.data}
-      hasBeenToCheckout={hasBeenToCheckout}
-      onCheckoutVisit={() => setHasBeenToCheckout(true)}
-    />
-  );
+  return <BookingContent booking={booking.data} hasJustPaid={hasJustPaid} />;
 }
 
 export function BookingPage() {

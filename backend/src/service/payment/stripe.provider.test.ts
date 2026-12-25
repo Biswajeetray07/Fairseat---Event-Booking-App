@@ -57,7 +57,8 @@ describe("creating a checkout", () => {
     amount: 150_000,
     currency: "INR",
     description: "Mumbai Nights",
-    returnUrl: "http://localhost:5173/bookings/1",
+    successUrl: "http://localhost:5173/bookings/1?checkout=done",
+    cancelUrl: "http://localhost:5173/bookings/1",
     expiresAt: new Date("2027-01-01T10:45:00.900Z"),
   };
 
@@ -73,6 +74,8 @@ describe("creating a checkout", () => {
       client_reference_id: "payment-1",
       line_items: [{ quantity: 1, price_data: { currency: "inr", unit_amount: 150_000 } }],
       adaptive_pricing: { enabled: false },
+      success_url: "http://localhost:5173/bookings/1?checkout=done",
+      cancel_url: "http://localhost:5173/bookings/1",
       expires_at: Date.parse("2027-01-01T10:45:00Z") / 1000,
     });
   });

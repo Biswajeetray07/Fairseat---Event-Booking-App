@@ -207,12 +207,15 @@ describe("paying for a booking", { timeout: 60_000 }, () => {
     const { data } = (await startPayment(buyer, bookingId)).body;
     expect(data).toMatchObject({ status: "PENDING", amount: 2 * PRICE, currency: "INR" });
 
-    const page = await fetch(data.checkoutUrl);
-    expect(await page.text()).toContain("Mumbai Nights");
+    const bookingUrl = `${env.CORS_ORIGIN}/bookings/${bookingId}`;
+    const page = await (await fetch(data.checkoutUrl)).text();
+    expect(page).toContain("Mumbai Nights");
+    // The way back without paying
+    expect(page).toContain(`href="${bookingUrl}"`);
 
     const paid = await fetch(`${data.checkoutUrl}/pay`, { method: "POST", redirect: "manual" });
     expect(paid.status).toBe(303);
-    expect(paid.headers.get("location")).toBe(`${env.CORS_ORIGIN}/bookings/${bookingId}`);
+    expect(paid.headers.get("location")).toBe(`${bookingUrl}?checkout=done`);
 
     await vi.waitFor(
       async () => expect((await getBooking(bookingId, buyer)).status).toBe("CONFIRMED"),

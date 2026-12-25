@@ -137,6 +137,7 @@ export class PaymentsService {
   ) {
     const { id, amount, currency, providerPaymentId, checkoutUrl } = payment;
     if (providerPaymentId && checkoutUrl) return { providerPaymentId, checkoutUrl };
+    const bookingUrl = new URL(`/bookings/${bookingId}`, env.CORS_ORIGIN).href;
 
     try {
       return await paymentProvider.createCheckout({
@@ -144,7 +145,9 @@ export class PaymentsService {
         amount,
         currency,
         description,
-        returnUrl: new URL(`/bookings/${bookingId}`, env.CORS_ORIGIN).href,
+        // Only changes what the page says. Whether they paid, the provider tells us itself.
+        successUrl: `${bookingUrl}?checkout=done`,
+        cancelUrl: bookingUrl,
         expiresAt: new Date(payment.createdAt.getTime() + CHECKOUT_LIFETIME_MS),
       });
     } catch (err) {

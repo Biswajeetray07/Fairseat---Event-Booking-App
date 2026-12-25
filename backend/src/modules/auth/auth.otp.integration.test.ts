@@ -2,8 +2,12 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vites
 import { randomUUID } from "node:crypto";
 import { prisma } from "../../lib/prisma.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
-import { AuthService } from "./auth.service.js";
-import { OTP_RESEND_COOLDOWN_MS } from "./auth.constants.js";
+import { AuthService, RESET_CODE_REFUSED_MESSAGE } from "./auth.service.js";
+import {
+  FAST_CODE_EMAILS_PER_HOUR,
+  OTP_RESEND_COOLDOWN_MS,
+  PASSWORD_RESET_GUESSES_PER_DAY,
+} from "./auth.constants.js";
 import { emailService } from "../../service/email/email.service.js";
 import { hashOTP } from "../../lib/otp.js";
 import { hashToken } from "../../lib/jwt.js";
@@ -62,10 +66,11 @@ async function createUser(isEmailVerified: boolean, email = newEmail()) {
   });
 }
 
-function lastSentOtp(mockFn: typeof mockEmail.sendVerificationOTP): string {
-  const call = mockFn.mock.calls.at(-1);
-  if (!call) throw new Error("Expected an OTP email to have been sent");
-  return call[2];
+/** In both kinds of emails, the code comes last. */
+function lastSentOtp({ mock }: { mock: { calls: string[][] } }): string {
+  const otp = mock.calls.at(-1)?.at(-1);
+  if (!otp) throw new Error("Expected an OTP email to have been sent");
+  return otp;
 }
 
 function wrongCodeFor(otp: string): string {
@@ -147,41 +152,36 @@ async function settleVerify(requests: Promise<unknown>[]) {
   return outcome;
 }
 
-const GENERIC = "Invalid or expired verification code";
+/** A browser asks for a reset code. Returns the token that it keeps. */
+async function askForResetCode(email: string): Promise<string> {
+  return (await service.forgotPassword({ email })).resetToken;
+}
 
-/**
- * Settles concurrent password-reset requests and buckets every outcome.
- * A submission that starts after the code was consumed legitimately sees the generic
- * message (no active code left).
- */
-async function settle(requests: Promise<{ message: string }>[]) {
+function resetPassword(resetToken: string, otp: string, newPassword = NEW_PASSWORD) {
+  return service.resetPassword({ resetToken, otp, newPassword });
+}
+
+/** Waits for resets at the same moment. Each one has to work or be refused in the normal way. */
+async function settleResets(requests: Promise<unknown>[]) {
   const results = await Promise.allSettled(requests);
-  const messages = results.map((r) =>
-    r.status === "fulfilled" ? r.value.message : (r.reason as Error).message,
-  );
-  const outcome = {
-    messages,
-    successes: messages.filter((m) => m.includes("successfully")).length,
-    invalid: messages.filter((m) => m === INVALID).length,
-    exhausted: messages.filter((m) => m.includes(EXHAUSTED)).length,
-    consumed: messages.filter((m) => m.includes(CONSUMED)).length,
-    generic: messages.filter((m) => m === GENERIC).length,
-  };
-  // Every outcome must be one of the expected kinds (no 500s or unknown errors).
-  const accounted =
-    outcome.successes + outcome.invalid + outcome.exhausted + outcome.consumed + outcome.generic;
-  expect(accounted, `unexpected outcomes: ${JSON.stringify(messages)}`).toBe(messages.length);
-  return outcome;
+  const refusals = results.filter((result) => result.status === "rejected");
+  for (const { reason } of refusals) {
+    expect(reason).toMatchObject({ statusCode: 400, message: RESET_CODE_REFUSED_MESSAGE });
+  }
+  return { successes: results.length - refusals.length, refused: refusals.length };
 }
 
 async function unconsumedResets(userId: string) {
   return prisma.passwordReset.findMany({ where: { userId, consumedAt: null } });
 }
 
-/** SEC-01: backdates a reset code's sentAt past the resend cooldown, so a reissue may rotate it. */
-async function stepPastResendCooldown(id: string): Promise<void> {
-  const sentAt = new Date(Date.now() - OTP_RESEND_COOLDOWN_MS - 1000);
-  await prisma.passwordReset.update({ where: { id }, data: { sentAt } });
+/** As if this many minutes had passed since every code of this account was sent. */
+async function letResetMinutesPass(userId: string, minutes: number): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE password_resets
+    SET "sentAt" = "sentAt" - ${minutes}::int * interval '1 minute',
+        "expiresAt" = "expiresAt" - ${minutes}::int * interval '1 minute'
+    WHERE "userId" = ${userId}`;
 }
 
 // ─── Lifecycle ───────────────────────────────────────────────────────────────
@@ -336,6 +336,7 @@ describe("Sign-up — pending registration (real PostgreSQL)", { timeout: 30_000
     await prisma.passwordReset.create({
       data: {
         userId: legacy.id,
+        tokenHash: `${TEST_PREFIX}${randomUUID()}`,
         otpHash: hashOTP("123456", "password-reset"),
         expiresAt: new Date(Date.now() + 10 * 60 * 1000),
       },
@@ -567,6 +568,26 @@ describe(
       );
     });
 
+    it("slows down after 5 emails to one address within an hour, over all its sign-ups", async () => {
+      const { token, email } = await startSignUp();
+      let resendAvailableInSeconds = 0;
+      for (let sent = 1; sent < FAST_CODE_EMAILS_PER_HOUR; sent += 1) {
+        await stepSignUpPastCooldown(email);
+        ({ resendAvailableInSeconds } = await resend(token));
+      }
+      expect(resendAvailableInSeconds).toBe(8 * 60);
+
+      await stepSignUpPastCooldown(email);
+      mockEmail.sendVerificationOTP.mockClear();
+
+      await expect(resend(token)).rejects.toMatchObject({ statusCode: 429 });
+      await expect(startSignUp(email)).rejects.toMatchObject({
+        statusCode: 429,
+        message: "We already sent a code to this email. Please try again in 7 minutes.",
+      });
+      expect(mockEmail.sendVerificationOTP).not.toHaveBeenCalled();
+    });
+
     it("an expired sign-up (24-hour window over) answers 404 to verify and resend", async () => {
       const { token, otp } = await startSignUp();
       await prisma.pendingRegistration.update({
@@ -583,195 +604,155 @@ describe(
 
 // ─── Password reset ──────────────────────────────────────────────────────────
 
-describe(
-  "OTP brute-force protection — password reset (real PostgreSQL)",
-  { timeout: 30_000 },
-  () => {
-    it("never lets concurrent incorrect submissions exceed the attempt limit", async () => {
-      const user = await createUser(true);
-      await service.forgotPassword({ email: user.email });
-      const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
-      const wrong = wrongCodeFor(otp);
+describe("Password reset (real PostgreSQL)", { timeout: 30_000 }, () => {
+  it("never lets concurrent incorrect submissions exceed the attempt limit", async () => {
+    const user = await createUser(true);
+    const token = await askForResetCode(user.email);
+    const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
 
-      const outcome = await settle(
-        Array.from({ length: 12 }, () =>
-          service.resetPassword({ email: user.email, otp: wrong, newPassword: NEW_PASSWORD }),
-        ),
-      );
+    const outcome = await settleResets(
+      Array.from({ length: 12 }, () => resetPassword(token, wrongCodeFor(otp))),
+    );
 
-      expect(outcome.invalid).toBe(MAX_ATTEMPTS);
-      expect(outcome.exhausted).toBe(12 - MAX_ATTEMPTS);
-      const [record] = await unconsumedResets(user.id);
-      expect(record.attempts).toBe(MAX_ATTEMPTS);
+    expect(outcome.refused).toBe(12);
+    const [record] = await unconsumedResets(user.id);
+    expect(record.attempts).toBe(MAX_ATTEMPTS);
 
-      await expect(
-        service.resetPassword({ email: user.email, otp, newPassword: NEW_PASSWORD }),
-      ).rejects.toThrow(EXHAUSTED);
-      const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-      expect(after.passwordHash).toBe(PASSWORD_HASH);
+    // The correct code is unusable in this browser now
+    await expect(resetPassword(token, otp)).rejects.toThrow(RESET_CODE_REFUSED_MESSAGE);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.passwordHash).toBe(PASSWORD_HASH);
+  });
+
+  it("accepts the correct code on the last allowed attempt, signs out every device and tells the owner", async () => {
+    const user = await createUser(true);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    await prisma.session.createMany({
+      data: Array.from({ length: 2 }, () => ({
+        userId: user.id,
+        tokenHash: `${TEST_PREFIX}${randomUUID()}`,
+        expiresAt,
+      })),
+    });
+    const token = await askForResetCode(user.email);
+    const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
+    for (let i = 0; i < MAX_ATTEMPTS - 1; i++) {
+      await expect(resetPassword(token, wrongCodeFor(otp))).rejects.toThrow();
+    }
+
+    await expect(resetPassword(token, otp)).resolves.toEqual({
+      message: "Password reset successfully. Please log in again.",
     });
 
-    it("accepts the correct code on the last allowed attempt, revokes sessions, and cannot be reused", async () => {
-      const user = await createUser(true);
-      const future = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-      await prisma.session.createMany({
-        data: [
-          { userId: user.id, tokenHash: `${TEST_PREFIX}${randomUUID()}`, expiresAt: future },
-          { userId: user.id, tokenHash: `${TEST_PREFIX}${randomUUID()}`, expiresAt: future },
-        ],
-      });
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(await comparePassword(NEW_PASSWORD, after.passwordHash)).toBe(true);
+    expect(await prisma.session.count({ where: { userId: user.id } })).toBe(0);
+    expect(
+      await prisma.outboxEmail.count({
+        where: { kind: "PASSWORD_CHANGED", subjectId: `${user.id}:${after.tokenVersion}` },
+      }),
+    ).toBe(1);
 
-      await service.forgotPassword({ email: user.email });
-      const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
+    // The code works once
+    await expect(resetPassword(token, otp, "another-password")).rejects.toThrow(
+      RESET_CODE_REFUSED_MESSAGE,
+    );
+  });
 
-      for (let i = 0; i < MAX_ATTEMPTS - 1; i++) {
-        await expect(
-          service.resetPassword({
-            email: user.email,
-            otp: wrongCodeFor(otp),
-            newPassword: NEW_PASSWORD,
-          }),
-        ).rejects.toThrow(INVALID);
-      }
+  it("lets a correct code succeed when submitted concurrently with incorrect ones", async () => {
+    const user = await createUser(true);
+    const token = await askForResetCode(user.email);
+    const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
+    const wrong = wrongCodeFor(otp);
 
-      await expect(
-        service.resetPassword({ email: user.email, otp, newPassword: NEW_PASSWORD }),
-      ).resolves.toEqual({ message: "Password reset successfully. Please log in again." });
+    const outcome = await settleResets(
+      [wrong, otp, wrong, wrong].map((code) => resetPassword(token, code)),
+    );
 
-      const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-      expect(await comparePassword(NEW_PASSWORD, after.passwordHash)).toBe(true);
+    expect(outcome.successes).toBe(1);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(await comparePassword(NEW_PASSWORD, after.passwordHash)).toBe(true);
+  });
 
-      const sessions = await prisma.session.findMany({ where: { userId: user.id } });
-      expect(sessions).toHaveLength(0);
+  it("does not let a stranger who guesses wrong lock out the owner", async () => {
+    const { email } = await createUser(true);
+    const stranger = await askForResetCode(email);
+    const owner = await askForResetCode(email);
+    // Only the stranger's request sent an email, and its code also works for the owner
+    expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(1);
+    const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
 
-      // Consumed code: no active reset record remains, so reuse gets the generic message
-      await expect(
-        service.resetPassword({ email: user.email, otp, newPassword: "another-password" }),
-      ).rejects.toThrow("Invalid or expired verification code");
+    for (let i = 0; i < MAX_ATTEMPTS; i++) {
+      await expect(resetPassword(stranger, wrongCodeFor(otp))).rejects.toThrow();
+    }
+
+    await expect(resetPassword(stranger, otp)).rejects.toThrow(RESET_CODE_REFUSED_MESSAGE);
+    await expect(resetPassword(owner, otp)).resolves.toBeDefined();
+  });
+
+  it("sends one email when 6 browsers ask at once, and only one of them can use it", async () => {
+    const user = await createUser(true);
+
+    const tokens = await Promise.all(Array.from({ length: 6 }, () => askForResetCode(user.email)));
+
+    expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(1);
+    const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
+    const outcome = await settleResets(tokens.map((token) => resetPassword(token, otp)));
+    expect(outcome.successes).toBe(1);
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(after.tokenVersion).toBe(user.tokenVersion + 1);
+  });
+
+  it("slows down after 5 emails within an hour, and the last code keeps working", async () => {
+    const { id, email } = await createUser(true);
+    for (let sent = 0; sent < FAST_CODE_EMAILS_PER_HOUR; sent += 1) {
+      await askForResetCode(email);
+      await letResetMinutesPass(id, 2);
+    }
+    expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(FAST_CODE_EMAILS_PER_HOUR);
+
+    const token = await askForResetCode(email);
+    expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(FAST_CODE_EMAILS_PER_HOUR);
+    const [shared] = await prisma.passwordReset.findMany({
+      where: { tokenHash: hashToken(token) },
+    });
+    const lastOtp = lastSentOtp(mockEmail.sendPasswordResetOTP);
+    expect(shared.otpHash).toBe(hashOTP(lastOtp, "password-reset"));
+
+    // Shortly before that code runs out, there is a new one
+    await letResetMinutesPass(id, 7);
+    await askForResetCode(email);
+    expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(FAST_CODE_EMAILS_PER_HOUR + 1);
+
+    await expect(resetPassword(token, lastOtp)).resolves.toBeDefined();
+  });
+
+  it("stops after 100 guesses for one account within a day, over all browsers", async () => {
+    const user = await createUser(true);
+    const token = await askForResetCode(user.email);
+    const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
+    await prisma.passwordReset.create({
+      data: {
+        userId: user.id,
+        tokenHash: `${TEST_PREFIX}${randomUUID()}`,
+        otpHash: "guessed-before",
+        attempts: PASSWORD_RESET_GUESSES_PER_DAY,
+        expiresAt: new Date(Date.now() - 60 * 60 * 1000),
+      },
     });
 
-    it("lets a correct code succeed when submitted concurrently with incorrect ones and attempts remain", async () => {
-      const user = await createUser(true);
-      await service.forgotPassword({ email: user.email });
-      const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
-      const wrong = wrongCodeFor(otp);
+    await expect(resetPassword(token, otp)).rejects.toThrow(RESET_CODE_REFUSED_MESSAGE);
+  });
 
-      const outcome = await settle([
-        service.resetPassword({ email: user.email, otp: wrong, newPassword: NEW_PASSWORD }),
-        service.resetPassword({ email: user.email, otp, newPassword: NEW_PASSWORD }),
-        service.resetPassword({ email: user.email, otp: wrong, newPassword: NEW_PASSWORD }),
-        service.resetPassword({ email: user.email, otp: wrong, newPassword: NEW_PASSWORD }),
-      ]);
+  it("rejects an expired code without counting an attempt", async () => {
+    const user = await createUser(true);
+    const token = await askForResetCode(user.email);
+    const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
+    await letResetMinutesPass(user.id, 11);
 
-      expect(outcome.successes).toBe(1);
-      expect(outcome.invalid + outcome.consumed + outcome.generic).toBe(3);
-      const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-      expect(await comparePassword(NEW_PASSWORD, after.passwordHash)).toBe(true);
-    });
+    await expect(resetPassword(token, otp)).rejects.toThrow(RESET_CODE_REFUSED_MESSAGE);
 
-    it("rotates the code on reissue without resetting attempts, and refuses reissue once exhausted", async () => {
-      const user = await createUser(true);
-      await service.forgotPassword({ email: user.email });
-      const firstOtp = lastSentOtp(mockEmail.sendPasswordResetOTP);
-      const [original] = await unconsumedResets(user.id);
-
-      for (let i = 0; i < 3; i++) {
-        await expect(
-          service.resetPassword({
-            email: user.email,
-            otp: wrongCodeFor(firstOtp),
-            newPassword: NEW_PASSWORD,
-          }),
-        ).rejects.toThrow(INVALID);
-      }
-
-      await stepPastResendCooldown(original.id);
-      await service.forgotPassword({ email: user.email });
-      const secondOtp = lastSentOtp(mockEmail.sendPasswordResetOTP);
-      const rotated = await unconsumedResets(user.id);
-      expect(rotated).toHaveLength(1);
-      expect(rotated[0].id).toBe(original.id);
-      expect(rotated[0].attempts).toBe(3);
-      expect(rotated[0].otpHash).toBe(hashOTP(secondOtp, "password-reset"));
-
-      for (let i = 0; i < 2; i++) {
-        await expect(
-          service.resetPassword({
-            email: user.email,
-            otp: wrongCodeFor(secondOtp),
-            newPassword: NEW_PASSWORD,
-          }),
-        ).rejects.toThrow(INVALID);
-      }
-
-      mockEmail.sendPasswordResetOTP.mockClear();
-      await service.forgotPassword({ email: user.email });
-      expect(mockEmail.sendPasswordResetOTP).not.toHaveBeenCalled();
-      const locked = await unconsumedResets(user.id);
-      expect(locked).toHaveLength(1);
-      expect(locked[0].attempts).toBe(MAX_ATTEMPTS);
-      await expect(
-        service.resetPassword({ email: user.email, otp: secondOtp, newPassword: NEW_PASSWORD }),
-      ).rejects.toThrow(EXHAUSTED);
-    });
-
-    it("produces a single active code when reissue requests race", async () => {
-      const user = await createUser(true);
-
-      await Promise.all(
-        Array.from({ length: 6 }, () => service.forgotPassword({ email: user.email })),
-      );
-
-      const active = await unconsumedResets(user.id);
-      expect(active).toHaveLength(1);
-      expect(active[0].attempts).toBe(0);
-      const sentHashes = mockEmail.sendPasswordResetOTP.mock.calls.map((c) =>
-        hashOTP(c[2], "password-reset"),
-      );
-      expect(sentHashes).toContain(active[0].otpHash);
-    });
-
-    it("neither rotates nor emails a code reissued within the resend cooldown (SEC-01)", async () => {
-      const user = await createUser(true);
-      const first = await service.forgotPassword({ email: user.email });
-      const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
-      const [before] = await unconsumedResets(user.id);
-
-      const second = await service.forgotPassword({ email: user.email });
-
-      expect(second).toEqual(first);
-      expect(mockEmail.sendPasswordResetOTP).toHaveBeenCalledTimes(1);
-      const after = await unconsumedResets(user.id);
-      expect(after).toHaveLength(1);
-      expect(after[0].id).toBe(before.id);
-      expect(after[0].otpHash).toBe(before.otpHash);
-      expect(after[0].sentAt).toEqual(before.sentAt);
-      expect(after[0].expiresAt).toEqual(before.expiresAt);
-
-      // The code already sent keeps working
-      await expect(
-        service.resetPassword({ email: user.email, otp, newPassword: NEW_PASSWORD }),
-      ).resolves.toBeDefined();
-    });
-
-    it("rejects an expired code without counting an attempt", async () => {
-      const user = await createUser(true);
-      await service.forgotPassword({ email: user.email });
-      const otp = lastSentOtp(mockEmail.sendPasswordResetOTP);
-      const [record] = await unconsumedResets(user.id);
-      await prisma.passwordReset.update({
-        where: { id: record.id },
-        data: { expiresAt: new Date(Date.now() - 1000) },
-      });
-
-      await expect(
-        service.resetPassword({ email: user.email, otp, newPassword: NEW_PASSWORD }),
-      ).rejects.toThrow("expired");
-
-      const after = await prisma.passwordReset.findUniqueOrThrow({ where: { id: record.id } });
-      expect(after.attempts).toBe(0);
-      const userAfter = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
-      expect(userAfter.passwordHash).toBe(PASSWORD_HASH);
-    });
-  },
-);
+    const [record] = await unconsumedResets(user.id);
+    expect(record.attempts).toBe(0);
+  });
+});

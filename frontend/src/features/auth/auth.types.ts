@@ -8,6 +8,12 @@ export interface CurrentUser {
   role: AccountType;
 }
 
+/** The answer to a sign in. It also sets the cookie that keeps the visitor signed in. */
+export interface SignedIn {
+  accessToken: string;
+  user: { id: string };
+}
+
 export interface SignInInput {
   email: string;
   password: string;
@@ -30,8 +36,13 @@ export interface SignUpStarted extends CodeTimers {
   email: string;
 }
 
+export interface PasswordResetStarted {
+  /** The emailed code only works together with this, so only in the browser that asked. */
+  resetToken: string;
+}
+
 export interface ResetPasswordInput {
-  email: string;
+  resetToken: string;
   otp: string;
   newPassword: string;
 }

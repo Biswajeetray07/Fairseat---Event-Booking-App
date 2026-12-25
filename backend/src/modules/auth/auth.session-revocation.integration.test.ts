@@ -8,7 +8,6 @@ import { prisma } from "../../lib/prisma.js";
 import { env } from "../../config/env.js";
 import { assertTestDatabaseSafety } from "../../test/assert-test-database.js";
 import { hashPassword } from "../../lib/password.js";
-import { hashToken } from "../../lib/jwt.js";
 import { authRepository } from "./auth.repository.js";
 import { emailService } from "../../service/email/email.service.js";
 
@@ -109,12 +108,21 @@ async function postRefresh(refreshToken: string) {
   });
 }
 
-/** Asks for a password reset and returns the emailed code. */
-async function requestResetCode(email: string): Promise<string> {
-  await postAuth("forgot-password", { email });
+/** Asks for a password reset. Returns the browser's token and the emailed code. */
+async function requestReset(email: string): Promise<{ resetToken: string; otp: string }> {
+  const res = await postAuth("forgot-password", { email });
   const call = mockEmail.sendPasswordResetOTP.mock.calls.at(-1);
   if (!call) throw new Error("Expected a password reset email to have been sent");
-  return call[2];
+  return { resetToken: (await res.json()).data.resetToken, otp: call[2] };
+}
+
+/** As if this many minutes had passed since the sign-ins of this account were renewed. */
+async function letSessionMinutesPass(userId: string, minutes: number): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE sessions
+    SET "createdAt" = "createdAt" - ${minutes}::int * interval '1 minute',
+        "revokedAt" = "revokedAt" - ${minutes}::int * interval '1 minute'
+    WHERE "userId" = ${userId}`;
 }
 
 async function tokenVersionOf(userId: string): Promise<number> {
@@ -197,10 +205,8 @@ describe("SEC-04 — access-token revocation (real PostgreSQL)", { timeout: 30_0
     const deviceA = await login(user.email);
     const deviceB = await login(user.email);
 
-    const otp = await requestResetCode(user.email);
     const res = await postAuth("reset-password", {
-      email: user.email,
-      otp,
+      ...(await requestReset(user.email)),
       newPassword: NEW_PASSWORD,
     });
     expect(res.status).toBe(200);
@@ -213,19 +219,33 @@ describe("SEC-04 — access-token revocation (real PostgreSQL)", { timeout: 30_0
     expect(await meStatus(fresh.accessToken)).toBe(200);
   });
 
+  it("a sign-in with the old password that is almost done does not survive a password change", async () => {
+    const user = await createUser("almost");
+    await authRepository.updatePasswordAndRevokeSessions(user.id, await hashPassword(NEW_PASSWORD));
+
+    // The old password was checked right before the change
+    const session = await authRepository.createSession(
+      {
+        userId: user.id,
+        tokenHash: `${TEST_PREFIX}${randomUUID()}`,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+      user.passwordHash,
+    );
+
+    expect(session).toBeNull();
+    expect(await activeSessionCount(user.id)).toBe(0);
+  });
+
   it("refresh-token reuse: revokes all sessions and rejects old access tokens", async () => {
     const user = await createUser("reused");
     const device = await login(user.email);
+    const second = await postRefresh(device.refreshToken);
+    const third = await postRefresh(refreshCookieFrom(second));
+    expect(third.status).toBe(200);
+    const refreshedAccessToken = (await third.json()).data.accessToken as string;
+    await letSessionMinutesPass(user.id, 10);
 
-    const rotated = await postRefresh(device.refreshToken);
-    expect(rotated.status).toBe(200);
-    const refreshedAccessToken = (await rotated.json()).data.accessToken as string;
-
-    // Age the rotated-out session past the 15s grace window, then replay its token
-    await prisma.session.update({
-      where: { tokenHash: hashToken(device.refreshToken) },
-      data: { revokedAt: new Date(Date.now() - 20_000) },
-    });
     const replay = await postRefresh(device.refreshToken);
     const body = await replay.json();
 
@@ -235,6 +255,64 @@ describe("SEC-04 — access-token revocation (real PostgreSQL)", { timeout: 30_0
     expect(await meStatus(refreshedAccessToken)).toBe(401);
     expect(await tokenVersionOf(user.id)).toBe(1);
     expect(await activeSessionCount(user.id)).toBe(0);
+  });
+
+  it("5 tabs that renew at the same moment all stay signed in with the same new token", async () => {
+    const user = await createUser("tabs");
+    let { refreshToken } = await login(user.email);
+
+    for (let round = 0; round < 5; round += 1) {
+      const answers = await Promise.all(Array.from({ length: 5 }, () => postRefresh(refreshToken)));
+
+      expect(answers.map(({ status }) => status)).toEqual(Array(5).fill(200));
+      const tokens = new Set(answers.map(refreshCookieFrom));
+      expect(tokens.size).toBe(1);
+      expect(await activeSessionCount(user.id)).toBe(1);
+      [refreshToken] = tokens;
+    }
+    expect(await tokenVersionOf(user.id)).toBe(0);
+  });
+
+  it("a device whose answer got lost stays signed in, and the lost token is worth nothing", async () => {
+    const user = await createUser("lost-answer");
+    const device = await login(user.email);
+    const lostToken = refreshCookieFrom(await postRefresh(device.refreshToken));
+    await letSessionMinutesPass(user.id, 60);
+
+    // It comes back with the only token it has. The answer gets lost once more.
+    expect((await postRefresh(device.refreshToken)).status).toBe(200);
+    await letSessionMinutesPass(user.id, 60);
+    const answer = await postRefresh(device.refreshToken);
+    expect(answer.status).toBe(200);
+    expect((await postRefresh(refreshCookieFrom(answer))).status).toBe(200);
+    expect(await tokenVersionOf(user.id)).toBe(0);
+    expect(await activeSessionCount(user.id)).toBe(1);
+
+    // Only a thief can have this one
+    const thief = await postRefresh(lostToken);
+    expect(thief.status).toBe(401);
+    expect((await thief.json()).error.message).toContain("Refresh token reuse detected");
+    expect(await activeSessionCount(user.id)).toBe(0);
+  });
+
+  it("a sign-out whose answer got lost does not end the other devices", async () => {
+    const user = await createUser("lost-logout");
+    const phone = await login(user.email);
+    const laptop = await login(user.email);
+    const phoneToken = refreshCookieFrom(await postRefresh(phone.refreshToken));
+    await fetch(`${baseUrl}/api/auth/logout`, {
+      method: "POST",
+      headers: { Cookie: `refreshToken=${phoneToken}` },
+    });
+
+    // The browser still has its cookie, or even the one before that
+    for (const token of [phoneToken, phone.refreshToken]) {
+      const res = await postRefresh(token);
+      expect(res.status).toBe(401);
+      expect((await res.json()).error.message).toBe("Invalid refresh token");
+    }
+    expect((await postRefresh(laptop.refreshToken)).status).toBe(200);
+    expect(await tokenVersionOf(user.id)).toBe(0);
   });
 
   it("ordinary logout stays single-device: no version bump, the other device keeps working", async () => {
@@ -270,12 +348,10 @@ describe("SEC-04 — access-token revocation (real PostgreSQL)", { timeout: 30_0
 
   it("two concurrent resets with the same code increment the version exactly once", async () => {
     const user = await createUser("double-reset");
-    const otp = await requestResetCode(user.email);
+    const request = await requestReset(user.email);
 
     const responses = await Promise.all(
-      [1, 2].map(() =>
-        postAuth("reset-password", { email: user.email, otp, newPassword: NEW_PASSWORD }),
-      ),
+      [1, 2].map(() => postAuth("reset-password", { ...request, newPassword: NEW_PASSWORD })),
     );
 
     expect(responses.map((r) => r.status).sort()).toEqual([200, 400]);

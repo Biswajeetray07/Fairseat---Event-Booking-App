@@ -6,16 +6,18 @@ import {
   validatedEmail,
   validatedBodyField,
 } from "../../middleware/rate-limit.middleware.js";
-import { hashToken } from "../../lib/jwt.js";
+import { hashToken, verifyRefreshToken } from "../../lib/jwt.js";
 
 /**
  * SEC-01: rate limits for the auth routes.
  *
  * Two layers per public route:
  * - per client address, placed BEFORE validation, so malformed floods are counted too;
- * - per client address + email (or + registration token for the sign-up code routes),
+ * - per client address + email (or + the browser's token for the routes that check a code),
  *   placed AFTER validation. Keying on the pair, never on the email or token alone, means an
  *   attacker cannot lock a real user out by burning that budget from elsewhere.
+ * A whole campus can share one address, and everyone signs in right before a sale. So the limits
+ * per address are high, and the ones per address + email do the real work.
  * Every request counts, successful or not. Limits are identical for registered and unknown
  * emails, so a 429 says nothing about whether an account exists.
  * All API servers share the counts through Redis (rate-limit.service.ts).
@@ -33,17 +35,28 @@ function byIpAndEmail(req: Request, res: Response): string | null {
   return email === null ? null : `${clientIp(req)}|${email}`;
 }
 
-/** The registration token is a secret, so only its hash is counted. */
-function byIpAndRegistrationToken(req: Request, res: Response): string | null {
-  const token = validatedBodyField(res, "registrationToken");
-  return token === null ? null : `${clientIp(req)}|${hashToken(token)}`;
+/** The browser's token is a secret, so only its hash is counted. */
+function byIpAndToken(field: "registrationToken" | "resetToken") {
+  return (req: Request, res: Response): string | null => {
+    const token = validatedBodyField(res, field);
+    return token === null ? null : `${clientIp(req)}|${hashToken(token)}`;
+  };
+}
+
+/** A made-up token is refused without asking the database, so only real ones count. */
+function byRefreshToken(req: Request): string | null {
+  try {
+    return `user|${verifyRefreshToken(req.cookies?.refreshToken).userId}`;
+  } catch {
+    return null;
+  }
 }
 
 // login, verify, reset-password: guessing endpoints (passwords and codes)
 export const loginIpLimit = rateLimit({
   name: "login:ip",
   windowMs: 15 * MINUTE_MS,
-  max: 50,
+  max: 300,
   key: byIp,
 });
 export const loginEmailLimit = rateLimit({
@@ -56,14 +69,14 @@ export const loginEmailLimit = rateLimit({
 export const verifyIpLimit = rateLimit({
   name: "verify:ip",
   windowMs: 15 * MINUTE_MS,
-  max: 50,
+  max: 300,
   key: byIp,
 });
 export const verifyTokenLimit = rateLimit({
   name: "verify:ip+token",
   windowMs: 15 * MINUTE_MS,
   max: 10,
-  key: byIpAndRegistrationToken,
+  key: byIpAndToken("registrationToken"),
 });
 
 export const resetPasswordIpLimit = rateLimit({
@@ -72,32 +85,45 @@ export const resetPasswordIpLimit = rateLimit({
   max: 50,
   key: byIp,
 });
-export const resetPasswordEmailLimit = rateLimit({
-  name: "reset-password:ip+email",
+export const resetPasswordTokenLimit = rateLimit({
+  name: "reset-password:ip+token",
   windowMs: 15 * MINUTE_MS,
   max: 10,
+  key: byIpAndToken("resetToken"),
+});
+
+// register, resend-verification, forgot-password: send email (the wait between two emails to the
+// same address also applies, see codeEmailCooldownMs)
+export const registerIpLimit = rateLimit({
+  name: "register:ip",
+  windowMs: HOUR_MS,
+  max: 200,
+  key: byIp,
+});
+export const registerEmailLimit = rateLimit({
+  name: "register:ip+email",
+  windowMs: HOUR_MS,
+  max: 5,
   key: byIpAndEmail,
 });
 
-// resend-verification, forgot-password: send email (the 60 s per-code cooldown in the
-// repository also applies)
 export const resendVerificationIpLimit = rateLimit({
   name: "resend-verification:ip",
   windowMs: HOUR_MS,
-  max: 20,
+  max: 200,
   key: byIp,
 });
 export const resendVerificationTokenLimit = rateLimit({
   name: "resend-verification:ip+token",
   windowMs: HOUR_MS,
   max: 5,
-  key: byIpAndRegistrationToken,
+  key: byIpAndToken("registrationToken"),
 });
 
 export const forgotPasswordIpLimit = rateLimit({
   name: "forgot-password:ip",
   windowMs: HOUR_MS,
-  max: 20,
+  max: 60,
   key: byIp,
 });
 export const forgotPasswordEmailLimit = rateLimit({
@@ -107,12 +133,12 @@ export const forgotPasswordEmailLimit = rateLimit({
   key: byIpAndEmail,
 });
 
-// register: starts sign-ups and sends email (the 60 s per-email cooldown also applies)
-export const registerIpLimit = rateLimit({
-  name: "register:ip",
-  windowMs: HOUR_MS,
-  max: 5,
-  key: byIp,
+// refresh: every page that is opened renews the sign-in, and every renewal writes a row
+export const refreshUserLimit = rateLimit({
+  name: "refresh:user",
+  windowMs: MINUTE_MS,
+  max: 60,
+  key: byRefreshToken,
 });
 
 // change-password: authenticated, so keyed on the user (after authenticate)
