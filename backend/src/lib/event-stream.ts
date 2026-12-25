@@ -24,6 +24,8 @@ new Gauge({
 
 export interface EventStream {
   send: (event: string, data: unknown) => void;
+  /** For data that is already JSON. */
+  sendJson: (event: string, json: string) => void;
 }
 
 export function openEventStream(res: Response): EventStream {
@@ -42,16 +44,16 @@ export function openEventStream(res: Response): EventStream {
     openStreams.delete(res);
   });
 
-  return {
-    send(event, data) {
-      if (res.writableEnded || res.destroyed) return;
-      if (res.writableLength > MAX_UNSENT_BYTES) {
-        res.destroy();
-        return;
-      }
-      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
-    },
-  };
+  function sendJson(event: string, json: string): void {
+    if (res.writableEnded || res.destroyed) return;
+    if (res.writableLength > MAX_UNSENT_BYTES) {
+      res.destroy();
+      return;
+    }
+    res.write(`event: ${event}\ndata: ${json}\n\n`);
+  }
+
+  return { sendJson, send: (event, data) => sendJson(event, JSON.stringify(data)) };
 }
 
 /** Streams never end by themselves, so without this the server could not shut down. */

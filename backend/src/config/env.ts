@@ -25,7 +25,10 @@ const envSchema = z
     DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, "must be a Postgres connection URL"),
     DATABASE_POOL_SIZE: z.coerce.number().int().min(1).default(10),
 
-    /** Keeps copies of popular pages. Without it, or with "off", every page comes from Postgres. */
+    /**
+     * Keeps copies of popular pages, and passes live seat changes between API servers. A single
+     * server also works without it, or with "off". Several servers need it.
+     */
     REDIS_URL: z
       .string()
       .regex(/^(off|rediss?:\/\/.+)$/, 'must be a Redis connection URL or "off"')

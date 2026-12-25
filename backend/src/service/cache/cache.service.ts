@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { Redis } from "ioredis";
+import type { Redis } from "ioredis";
 import { env } from "../../config/env.js";
 import { logger } from "../../lib/logger.js";
 import { cacheRequests } from "../../lib/metrics.js";
+import { connectRedis } from "../../lib/redis.js";
 
 // Keeps finished answers in Redis for a short time, so popular pages are not built again for
 // every visitor. Everything here is a copy: without Redis the app still works, only slower.
@@ -15,28 +16,6 @@ const VERSION_LIFETIME_SECONDS = 24 * 60 * 60;
 /** Redis normally answers within a millisecond. After this, asking PostgreSQL is better. */
 const COMMAND_TIMEOUT_MS = 250;
 
-function connect(url: string): Redis {
-  const redis = new Redis(url, {
-    keyPrefix: "cache:",
-    commandTimeout: COMMAND_TIMEOUT_MS,
-    // While Redis is away, fail at once instead of waiting for it to come back
-    enableOfflineQueue: false,
-    maxRetriesPerRequest: 0,
-  });
-
-  // It keeps trying to connect, so only the first failure in a row is logged
-  let isDown = false;
-  redis.on("error", (err: Error) => {
-    if (!isDown) logger.warn({ err }, "Redis cannot be reached, so nothing is cached for now");
-    isDown = true;
-  });
-  redis.on("ready", () => {
-    if (isDown) logger.info("Redis is back");
-    isDown = false;
-  });
-  return redis;
-}
-
 export class CacheService {
   private readonly redis: Redis | null;
   private readonly inProgress = new Map<string, Promise<string>>();
@@ -46,7 +25,15 @@ export class CacheService {
     url: string | undefined,
     private readonly lifetimeSeconds = DEFAULT_LIFETIME_SECONDS,
   ) {
-    this.redis = url ? connect(url) : null;
+    this.redis = url
+      ? connectRedis(url, "cache", {
+          keyPrefix: "cache:",
+          commandTimeout: COMMAND_TIMEOUT_MS,
+          // While Redis is away, fail at once instead of waiting for it to come back
+          enableOfflineQueue: false,
+          maxRetriesPerRequest: 0,
+        })
+      : null;
   }
 
   isReady(): boolean {

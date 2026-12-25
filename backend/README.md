@@ -54,7 +54,7 @@ src/
   lib/           Small helpers with no feature logic: JWT, passwords, logging
   middleware/    Runs before the routes: login check, validation, rate limits
   modules/       One folder per feature
-  service/       Outside services: cache, email, file storage and payments
+  service/       Outside services: cache, email, file storage, messages between servers and payments
   templates/     Email content
   test/          Shared test setup
   generated/     Prisma client. Created by "npm install", never edited.
@@ -202,6 +202,12 @@ The event only stores the file's key. `posterUrl` in the answers is `STORAGE_PUB
 Ignore a change if its `version` is not higher than the one you have, because messages can arrive out of order. Nothing is sent when a hold runs out: show the seat as available once `holdExpiresAt` has passed, counting from `serverTime`.
 
 The map is only for display. Booking always checks the database.
+
+**With several API servers**, a buyer can be connected to one server while a seat is booked on another. The server that saves the booking tells its own browsers, and sends the change through Redis pub/sub to the other servers, which tell theirs.
+
+- Redis does not keep these messages. A server that lost its connection reads the seats of every event being watched from PostgreSQL once it is back, and sends them to its browsers.
+- Without Redis, booking still works. Maps then only show changes made on their own server until they reconnect.
+- If a server crashes right after saving a booking, before it has told anyone, other maps show the old state until that seat changes again or the page is loaded again. Trying to book it is still refused.
 
 ### Ticket QR codes
 

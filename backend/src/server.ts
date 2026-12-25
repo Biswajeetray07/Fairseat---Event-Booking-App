@@ -7,6 +7,7 @@ import { prisma } from "./lib/prisma.js";
 import { startRetentionCleanup } from "./lib/retention-cleanup.js";
 import { startPaymentJobs } from "./modules/payments/payments.jobs.js";
 import { cache } from "./service/cache/cache.service.js";
+import { pubSub } from "./service/pubsub/pubsub.service.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -22,7 +23,7 @@ server.listen(env.PORT, () => {
 const stopRetentionCleanup = startRetentionCleanup();
 const stopPaymentJobs = startPaymentJobs();
 
-/** Lets requests that are already running finish, then closes the database connection. */
+/** Lets requests that are already running finish, then closes the connections. */
 function shutdown(signal: NodeJS.Signals): void {
   logger.info(`${signal} received, shutting down`);
   stopRetentionCleanup();
@@ -31,6 +32,7 @@ function shutdown(signal: NodeJS.Signals): void {
   setTimeout(() => process.exit(1), SHUTDOWN_TIMEOUT_MS).unref();
   server.close(() => {
     cache.close();
+    pubSub.close();
     void prisma.$disconnect().finally(() => process.exit(0));
   });
 }
