@@ -26,8 +26,9 @@ const envSchema = z
     DATABASE_POOL_SIZE: z.coerce.number().int().min(1).default(10),
 
     /**
-     * Keeps copies of popular pages, and passes live seat changes between API servers. A single
-     * server also works without it, or with "off". Several servers need it.
+     * Keeps copies of popular pages, counts requests for the rate limits, and passes live seat
+     * changes between API servers. A single server also works without it, or with "off". Several
+     * servers need it.
      */
     REDIS_URL: z
       .string()

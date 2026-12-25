@@ -39,7 +39,7 @@ This builds the API as a Docker image and starts it three times, with Nginx in f
 
 Nginx sends requests to the servers in turn. If it cannot reach one, the next server gets the request. If a server crashes in the middle of a `POST`, the browser gets an error, because Nginx cannot know if it was already carried out. Holding the same seats again is safe, and so are releasing them and a payment with the same `Idempotency-Key`. The web app therefore repeats these three by itself, up to 3 times, before it shows an error.
 
-Rate limits are still counted by each server for itself, so three servers together allow up to three times as much.
+The servers share their rate limits through Redis, so asking a different server does not give anyone more tries.
 
 ### Share database connections with PgBouncer
 
@@ -237,6 +237,14 @@ The map is only for display. Booking always checks the database.
 - Redis does not keep these messages. A server that lost its connection reads the seats of every event being watched from PostgreSQL once it is back, and sends them to its browsers.
 - Without Redis, booking still works. Maps then only show changes made on their own server until they reconnect.
 - If a server crashes right after saving a booking, before it has told anyone, other maps show the old state until that seat changes again or the page is loaded again. Trying to book it is still refused.
+
+### Rate limits
+
+Signing in, signing up, and everything that sends or checks an emailed code are limited per address, and per address and account. The limits are in `src/modules/auth/auth.rate-limits.ts`.
+
+- **All API servers share one count in Redis.** Adding one and reading the result is a single step there, so requests that arrive at the same moment cannot slip through.
+- **Without Redis, every server counts for itself.** Three servers then allow up to three times as much, but the limits are never off. If Redis restarts empty, the counts start again.
+- **No email address or registration token is kept in Redis,** only a hash.
 
 ### Ticket QR codes
 

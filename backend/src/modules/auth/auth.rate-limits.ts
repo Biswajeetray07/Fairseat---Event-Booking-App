@@ -4,7 +4,6 @@ import {
   clientIp,
   validatedEmail,
   validatedBodyField,
-  type RateLimitMiddleware,
 } from "../../middleware/rate-limit.middleware.js";
 import { hashToken } from "../../lib/jwt.js";
 
@@ -18,6 +17,7 @@ import { hashToken } from "../../lib/jwt.js";
  *   attacker cannot lock a real user out by burning that budget from elsewhere.
  * Every request counts, successful or not. Limits are identical for registered and unknown
  * emails, so a 429 says nothing about whether an account exists.
+ * All API servers share the counts through Redis (rate-limit.service.ts).
  */
 
 const MINUTE_MS = 60 * 1000;
@@ -32,7 +32,7 @@ function byIpAndEmail(req: Request, res: Response): string | null {
   return email === null ? null : `${clientIp(req)}|${email}`;
 }
 
-/** The registration token is a secret: only its hash is kept in the limiter's memory. */
+/** The registration token is a secret, so only its hash is counted. */
 function byIpAndRegistrationToken(req: Request, res: Response): string | null {
   const token = validatedBodyField(res, "registrationToken");
   return token === null ? null : `${clientIp(req)}|${hashToken(token)}`;
@@ -121,23 +121,3 @@ export const changePasswordUserLimit = rateLimit({
   max: 10,
   key: (req) => (req.user ? `user|${req.user.id}` : null),
 });
-
-const ALL_AUTH_RATE_LIMITS: readonly RateLimitMiddleware[] = [
-  loginIpLimit,
-  loginEmailLimit,
-  verifyIpLimit,
-  verifyTokenLimit,
-  resetPasswordIpLimit,
-  resetPasswordEmailLimit,
-  resendVerificationIpLimit,
-  resendVerificationTokenLimit,
-  forgotPasswordIpLimit,
-  forgotPasswordEmailLimit,
-  registerIpLimit,
-  changePasswordUserLimit,
-];
-
-/** Clears every auth rate-limit window (tests only). */
-export function resetAuthRateLimits(): void {
-  for (const limit of ALL_AUTH_RATE_LIMITS) limit.limiter.reset();
-}

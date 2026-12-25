@@ -2,32 +2,25 @@ import type { Request, RequestHandler, Response } from "express";
 import { env } from "../config/env.js";
 import { TooManyRequestsError } from "../errors/app.error.js";
 import { logger } from "../lib/logger.js";
-import { RateLimiter } from "../lib/rate-limiter.js";
+import { rateLimits, type RateLimit } from "../service/rate-limit/rate-limit.service.js";
 
-interface RateLimitOptions {
-  /** Shown in the logs. */
-  name: string;
-  windowMs: number;
-  max: number;
+/** The name is also shown in the logs. */
+interface RateLimitOptions extends RateLimit {
   /** Who the request is counted against. Null means the request is not counted. */
   key: (req: Request, res: Response) => string | null;
 }
 
-export type RateLimitMiddleware = RequestHandler & { limiter: RateLimiter };
-
-export function rateLimit({ name, windowMs, max, key }: RateLimitOptions): RateLimitMiddleware {
-  const limiter = new RateLimiter(max, windowMs);
-
-  const handler: RequestHandler = (req, res, next) => {
+export function rateLimit({ key, ...limit }: RateLimitOptions): RequestHandler {
+  return async (req, res, next) => {
     const id = env.RATE_LIMIT_ENABLED ? key(req, res) : null;
-    const refused = id === null ? null : limiter.hit(id);
+    const refused = id === null ? null : await rateLimits.hit(limit, id);
     if (!refused) {
       next();
       return;
     }
 
     // The key can contain an email address, so only the limit's name is logged
-    logger.warn({ limit: name }, "Rate limit reached");
+    logger.warn({ limit: limit.name }, "Rate limit reached");
     next(
       new TooManyRequestsError(
         refused.retryAfterMs / 1000,
@@ -35,8 +28,6 @@ export function rateLimit({ name, windowMs, max, key }: RateLimitOptions): RateL
       ),
     );
   };
-
-  return Object.assign(handler, { limiter });
 }
 
 /** Behind a proxy this is only correct when TRUST_PROXY is set. */

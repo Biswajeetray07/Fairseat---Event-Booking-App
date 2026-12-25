@@ -8,6 +8,7 @@ import { startRetentionCleanup } from "./lib/retention-cleanup.js";
 import { startPaymentJobs } from "./modules/payments/payments.jobs.js";
 import { cache } from "./service/cache/cache.service.js";
 import { pubSub } from "./service/pubsub/pubsub.service.js";
+import { rateLimits } from "./service/rate-limit/rate-limit.service.js";
 
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 
@@ -33,6 +34,7 @@ function shutdown(signal: NodeJS.Signals): void {
   server.close(() => {
     cache.close();
     pubSub.close();
+    rateLimits.close();
     void prisma.$disconnect().finally(() => process.exit(0));
   });
 }

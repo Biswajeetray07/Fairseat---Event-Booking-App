@@ -3,9 +3,14 @@ interface Window {
   resetsAt: number;
 }
 
+/** Set when a request is over the limit. */
+export interface Refusal {
+  retryAfterMs: number;
+}
+
 /**
- * Counts requests per key in fixed time windows. The counts live in this process's memory,
- * so with several API servers each one counts separately. Move them to Redis then.
+ * Counts requests per key in fixed time windows, in this process's memory. The rate limit service
+ * uses it while Redis is away.
  */
 export class RateLimiter {
   private readonly windows = new Map<string, Window>();
@@ -17,7 +22,7 @@ export class RateLimiter {
   ) {}
 
   /** Counts one request. Returns null if it is allowed, or how long to wait if it is not. */
-  hit(key: string): { retryAfterMs: number } | null {
+  hit(key: string): Refusal | null {
     const now = Date.now();
     this.removeExpired(now);
 
@@ -29,10 +34,6 @@ export class RateLimiter {
 
     current.count += 1;
     return current.count > this.max ? { retryAfterMs: current.resetsAt - now } : null;
-  }
-
-  reset(): void {
-    this.windows.clear();
   }
 
   /** Runs at most once per window, so old keys do not fill up the memory. */

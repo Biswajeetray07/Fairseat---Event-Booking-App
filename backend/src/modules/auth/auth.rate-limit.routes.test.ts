@@ -5,19 +5,25 @@ import { prisma } from "../../lib/prisma.js";
 import { signAccessToken } from "../../lib/jwt.js";
 import { logger } from "../../lib/logger.js";
 import { authRepository } from "./auth.repository.js";
-import { resetAuthRateLimits } from "./auth.rate-limits.js";
+import { rateLimits } from "../../service/rate-limit/rate-limit.service.js";
 import type { User } from "../../generated/prisma/client.js";
 
 // SEC-01 over HTTP: the real app, routes, rate-limit middleware, validation, controller,
 // AuthService and error handler. Rate limiting is switched ON for this file only (the shared
 // test setup turns it off). Mocked: Prisma's user lookup (authenticate), the auth repository
-// and email delivery, so no database or mail server is needed.
+// and email delivery, so no database or mail server is needed. Redis is off, which makes every test
+// start at zero. Counting in Redis has its own tests in rate-limit.service.integration.test.ts.
 
 vi.mock("../../config/env.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../config/env.js")>();
   return {
     ...actual,
-    env: { ...actual.env, RATE_LIMIT_ENABLED: true, TRUST_PROXY: undefined },
+    env: {
+      ...actual.env,
+      RATE_LIMIT_ENABLED: true,
+      TRUST_PROXY: undefined,
+      REDIS_URL: undefined,
+    },
   };
 });
 
@@ -122,7 +128,7 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resetAuthRateLimits();
+  rateLimits.resetOwnCounts();
   vi.spyOn(logger, "warn").mockImplementation(() => undefined);
   mockRepo.findUserByEmail.mockResolvedValue(null);
   // No sign-up behind the token: verify and resend-verification answer 404.
