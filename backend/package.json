@@ -25,6 +25,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc",
     "test": "vitest run",
+    "test:pgbouncer": "tsx load/test-through-pgbouncer.ts",
     "check": "npm run lint && npm run typecheck && npm test",
     "check:invariants": "tsx load/check-invariants.ts",
     "load:prepare": "tsx load/prepare.ts",

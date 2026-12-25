@@ -41,6 +41,17 @@ Nginx sends requests to the servers in turn. If it cannot reach one, the next se
 
 Rate limits are still counted by each server for itself, so three servers together allow up to three times as much.
 
+### Share database connections with PgBouncer
+
+Every API server keeps its own connections to PostgreSQL, up to `DATABASE_POOL_SIZE`. PostgreSQL starts a process for each one and refuses new ones above a limit, 100 by default. With PgBouncer in between, a server only uses a real connection while a transaction is running, so many servers can share a few.
+
+PgBouncer can give every transaction another connection, so the code must not depend on keeping one:
+
+- Locks use `pg_advisory_xact_lock` and the search time limit uses a setting that ends with the transaction. The versions that last as long as the connection would stay behind for whoever gets it next.
+- Migrations do need one fixed connection. If `DATABASE_URL` goes through PgBouncer, set `DIRECT_DATABASE_URL` to the address without it.
+
+`npm run test:pgbouncer` runs every test through PgBouncer, with a temporary database in Docker. Online there is nothing to install, because Neon has PgBouncer built in: use the address with `-pooler` in the host.
+
 ## Commands
 
 | Command | What it does |
@@ -54,6 +65,7 @@ Rate limits are still counted by each server for itself, so three servers togeth
 | `npm run db:migrate` | Creates and applies a migration after `schema.prisma` changes |
 | `npm run db:seed` | Creates demo accounts and three events, and prints the sign-in details. Running it again replaces those events. |
 | `npm run check` | Runs lint, type checks and tests. Needs the database and Redis. |
+| `npm run test:pgbouncer` | Runs the tests through PgBouncer, with a temporary database in Docker. Needs Docker, but not Neon. |
 | `npm run format` | Formats the code |
 | `npm run check:invariants` | Looks in the database for things that must never happen, such as a double booking |
 

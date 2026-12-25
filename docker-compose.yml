@@ -109,5 +109,17 @@ services:
       interval: 1s
       retries: 30
 
+  # Shares a few connections to load-db between many clients
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.2-p0
+    profiles: [load]
+    volumes:
+      - ./pgbouncer/pgbouncer.ini:/etc/pgbouncer/pgbouncer.ini:ro
+      - ./pgbouncer/userlist.txt:/etc/pgbouncer/userlist.txt:ro
+    ports:
+      - '127.0.0.1:6432:6432'
+    depends_on:
+      load-db: { condition: service_healthy }
+
 volumes:
   storage-data:

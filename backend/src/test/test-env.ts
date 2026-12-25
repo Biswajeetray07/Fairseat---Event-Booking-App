@@ -2,14 +2,19 @@ import { loadEnvFile } from "../config/load-env-file.js";
 
 loadEnvFile();
 
-/** The same server as DATABASE_URL, but a separate database: "neondb" becomes "neondb_test". */
-function testDatabaseUrl(): string {
-  if (!process.env.DATABASE_URL) throw new Error("Set DATABASE_URL in .env to run the tests");
+/** The same server, but a separate database: "neondb" becomes "neondb_test". */
+function testDatabaseUrl(databaseUrl: string | undefined): string {
+  if (!databaseUrl) throw new Error("Set DATABASE_URL in .env to run the tests");
 
-  const url = new URL(process.env.DATABASE_URL);
+  const url = new URL(databaseUrl);
   if (!url.pathname.endsWith("_test")) url.pathname += "_test";
   return url.toString();
 }
+
+/** For the migrations, which cannot go through PgBouncer. */
+export const directTestDatabaseUrl = testDatabaseUrl(
+  process.env.DIRECT_DATABASE_URL || process.env.DATABASE_URL,
+);
 
 /**
  * Settings for every test run. They take priority over .env, so tests never touch the
@@ -18,7 +23,7 @@ function testDatabaseUrl(): string {
 export const testEnv = {
   NODE_ENV: "test",
   LOG_LEVEL: "silent",
-  DATABASE_URL: testDatabaseUrl(),
+  DATABASE_URL: testDatabaseUrl(process.env.DATABASE_URL),
   // Database 1 of the local Redis. Development uses database 0.
   REDIS_URL: "redis://localhost:6379/1",
   JWT_ACCESS_SECRET: "test-only-access-secret-0123456789abcdef",

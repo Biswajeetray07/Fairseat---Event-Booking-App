@@ -14,6 +14,7 @@ The [project brief](PROJECT_BRIEF.md) explains what we are building and why.
 backend/              Express API (see backend/README.md)
 frontend/             React app
 nginx/                Shares requests between three API servers
+pgbouncer/            Settings for sharing database connections
 docker-compose.yml    Everything that runs in Docker on a local computer
 ```
 
