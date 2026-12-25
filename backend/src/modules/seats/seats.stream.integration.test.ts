@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import request from "supertest";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import app from "../../app.js";
@@ -150,6 +151,31 @@ describe("the live seat map", { timeout: 60_000 }, () => {
     expect((await second.next()).data).toMatchObject([{ id: event.seatIds[2] }]);
     // Would be the other event's seat if messages were mixed up
     expect((await elsewhere.next()).data).toMatchObject([{ id: otherEvent.seatIds[0] }]);
+  });
+
+  it("misses nothing when people open the map while seats are being booked", async () => {
+    // Everyone shares a few reads of the seats. Whoever got a read from before they were
+    // listening would wait here forever for a change that was already sent.
+    const buyers = await Promise.all(event.seatIds.map(() => createAccount(TEST_PREFIX, "BUYER")));
+    async function waitUntilAllAreHeld(): Promise<void> {
+      const stream = await watch(event.id);
+      const held = new Set<number>();
+      while (held.size < event.seatIds.length) {
+        const { event: name, data } = await stream.next();
+        const seats: { id: number; status: string }[] = name === "snapshot" ? data.seats : data;
+        for (const seat of seats) if (seat.status === "HELD") held.add(seat.id);
+      }
+    }
+
+    await Promise.all([
+      ...buyers.map(({ authorization }, index) =>
+        holdSeats(authorization, event.id, [event.seatIds[index]]),
+      ),
+      ...Array.from({ length: 30 }, async (_, index) => {
+        await sleep(index * 20);
+        await waitUntilAllAreHeld();
+      }),
+    ]);
   });
 
   it("answers 404 for an event that does not exist", async () => {

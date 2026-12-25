@@ -3,6 +3,7 @@ import { authenticate } from "../../middleware/authenticate.js";
 import { requireRole } from "../../middleware/require-role.js";
 import { validate, validateQuery } from "../../middleware/validate.middleware.js";
 import { eventsController } from "./events.controller.js";
+import { posterUploadLimit, saveEventLimit, searchLimit } from "./events.rate-limits.js";
 import {
   createEventSchema,
   listEventsQuerySchema,
@@ -14,7 +15,12 @@ import {
 /** /api/events: open to everyone, published events only. */
 export const eventsRouter = Router();
 
-eventsRouter.get("/", validateQuery(listEventsQuerySchema), eventsController.listUpcoming);
+eventsRouter.get(
+  "/",
+  validateQuery(listEventsQuerySchema),
+  searchLimit,
+  eventsController.listUpcoming,
+);
 eventsRouter.get("/:id", eventsController.getPublished);
 
 /** /api/organizer/events: an organizer's own events, drafts included. */
@@ -23,13 +29,24 @@ export const organizerEventsRouter = Router();
 organizerEventsRouter.use(authenticate, requireRole("ORGANIZER"));
 
 organizerEventsRouter.get("/", eventsController.listOwn);
-organizerEventsRouter.post("/", validate(createEventSchema), eventsController.create);
+organizerEventsRouter.post(
+  "/",
+  saveEventLimit,
+  validate(createEventSchema),
+  eventsController.create,
+);
 organizerEventsRouter.get("/:id", eventsController.getOwn);
 organizerEventsRouter.get("/:id/stats", eventsController.getStats);
-organizerEventsRouter.patch("/:id", validate(updateEventSchema), eventsController.update);
+organizerEventsRouter.patch(
+  "/:id",
+  saveEventLimit,
+  validate(updateEventSchema),
+  eventsController.update,
+);
 organizerEventsRouter.post("/:id/publish", eventsController.publish);
 organizerEventsRouter.post(
   "/:id/poster/upload",
+  posterUploadLimit,
   validate(posterUploadSchema),
   eventsController.startPosterUpload,
 );

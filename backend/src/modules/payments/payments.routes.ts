@@ -2,11 +2,12 @@ import express, { Router } from "express";
 import { env } from "../../config/env.js";
 import { authenticate } from "../../middleware/authenticate.js";
 import { paymentsController } from "./payments.controller.js";
+import { payLimit } from "./payments.rate-limits.js";
 
 /** /api/bookings/:id/payment: the owner of the booking. */
 export const paymentsRouter = Router();
 
-paymentsRouter.post("/:id/payment", authenticate, paymentsController.start);
+paymentsRouter.post("/:id/payment", authenticate, payLimit, paymentsController.start);
 
 /**
  * /api/webhooks: called by the payment provider, which signs its messages instead of logging

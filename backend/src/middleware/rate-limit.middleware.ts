@@ -35,6 +35,11 @@ export function clientIp(req: Request): string {
   return req.ip ?? "unknown";
 }
 
+/** For limits per person. Only works after authenticate. */
+export function signedInUser(req: Request): string | null {
+  return req.user ? `user|${req.user.id}` : null;
+}
+
 /** Reads a text field from the checked body. Only works after validate(). */
 export function validatedBodyField(res: Response, field: string): string | null {
   const body = res.locals.validatedBody as Record<string, unknown> | undefined;

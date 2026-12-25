@@ -33,6 +33,7 @@
     "load:local": "tsx --env-file=load/local.env load/run-local.ts",
     "load:cluster": "tsx --env-file=load/cluster.env load/measure-cluster.ts",
     "load:steps": "tsx --env-file=load/local.env load/measure-steps.ts",
+    "load:seat-maps": "tsx --env-file=load/local.env load/measure-seat-maps.ts",
     "load:compare": "tsx --env-file=load/local.env load/compare-locking.ts",
     "load:search": "tsx --env-file=load/local.env load/measure-search.ts",
     "load:browse": "tsx --env-file=load/local.env --env-file=load/redis.env load/measure-browsing.ts"

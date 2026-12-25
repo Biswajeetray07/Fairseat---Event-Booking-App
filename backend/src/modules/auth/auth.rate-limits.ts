@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import {
   rateLimit,
   clientIp,
+  signedInUser,
   validatedEmail,
   validatedBodyField,
 } from "../../middleware/rate-limit.middleware.js";
@@ -119,5 +120,5 @@ export const changePasswordUserLimit = rateLimit({
   name: "change-password:user",
   windowMs: 15 * MINUTE_MS,
   max: 10,
-  key: (req) => (req.user ? `user|${req.user.id}` : null),
+  key: signedInUser,
 });

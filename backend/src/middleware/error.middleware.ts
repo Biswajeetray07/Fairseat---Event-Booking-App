@@ -13,6 +13,12 @@ const DATABASE_BUSY_CODES = new Set([
   "P2037", // PostgreSQL has no connections left
 ]);
 
+/** The same, but from the connection pool below Prisma, which has no codes. */
+const DATABASE_BUSY_MESSAGES = new Set([
+  "timeout exceeded when trying to connect", // no connection became free in time
+  "Connection terminated due to connection timeout", // a new one could not be opened in time
+]);
+
 /** Every failed response has the same shape: { success: false, error: {...} }. */
 export function errorMiddleware(
   err: unknown,
@@ -47,9 +53,14 @@ export function errorMiddleware(
 function toAppError(err: unknown): AppError {
   if (err instanceof AppError) return err;
 
-  const { status, code, errorCode } = (err ?? {}) as Record<string, unknown>;
+  const { status, code, errorCode, message } = (err ?? {}) as Record<string, unknown>;
 
-  if (DATABASE_BUSY_CODES.has(String(code ?? errorCode))) return new ServiceUnavailableError();
+  if (
+    DATABASE_BUSY_CODES.has(String(code ?? errorCode)) ||
+    DATABASE_BUSY_MESSAGES.has(String(message))
+  ) {
+    return new ServiceUnavailableError();
+  }
 
   // Express throws these for broken JSON, a body that is too large, and similar
   if (typeof status === "number" && status >= 400 && status < 500) {

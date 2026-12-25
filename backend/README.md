@@ -232,6 +232,8 @@ Ignore a change if its `version` is not higher than the one you have, because me
 
 The map is only for display. Booking always checks the database.
 
+**People who open the map at the same moment share one read of the seats.** Nobody gets a read that had already started when they asked. It could be from before a change that was sent just before they were listening, and they would never hear about it.
+
 **With several API servers**, a buyer can be connected to one server while a seat is booked on another. The server that saves the booking tells its own browsers, and sends the change through Redis pub/sub to the other servers, which tell theirs.
 
 - Redis does not keep these messages. A server that lost its connection reads the seats of every event being watched from PostgreSQL once it is back, and sends them to its browsers.
@@ -240,7 +242,18 @@ The map is only for display. Booking always checks the database.
 
 ### Rate limits
 
-Signing in, signing up, and everything that sends or checks an emailed code are limited per address, and per address and account. The limits are in `src/modules/auth/auth.rate-limits.ts`.
+Signing in, signing up, and everything that sends or checks an emailed code are limited per address, and per address and account. Every module keeps its limits in its own `*.rate-limits.ts` file. Outside of signing in, they are:
+
+| Action | Limit | Counted per |
+|---|---|---|
+| Searching for words | 120 a minute | address |
+| Opening a seat map | 300 a minute | address |
+| Holding seats | 30 a minute | person |
+| Starting a payment | 30 a minute | person |
+| Creating or changing an event | 60 an hour | person |
+| Uploading a poster | 30 an hour | person |
+
+Many people can share one address, for example on a campus. That is why buying is counted per person, and why the limit for the seat map is high.
 
 - **All API servers share one count in Redis.** Adding one and reading the result is a single step there, so requests that arrive at the same moment cannot slip through.
 - **Without Redis, every server counts for itself.** Three servers then allow up to three times as much, but the limits are never off. If Redis restarts empty, the counts start again.
@@ -317,6 +330,14 @@ npm run load:steps            # 1,000 buyers. Use "-- 200" for a quick try.
 ```
 
 It measures a whole rush first, and then each step on its own.
+
+To open the live seat map for many people at once, which needs only Docker:
+
+```sh
+npm run load:seat-maps        # up to 1,000 people, 1,000 seats. Use "-- 100" for a quick try.
+```
+
+They keep it open while 20 seats are booked. It prints how long they waited for the map and for each change, first with one read of the seats for each person and then with shared reads.
 
 To time event searches, which needs only Docker:
 
@@ -403,6 +424,23 @@ The result with `load:cluster`, as the average of two rounds each:
 | 3, and one is killed (one round) | 3.7 s | 2.2 s | not measured | not measured |
 
 Most of what is left is HTTP, JSON and logging. The gain is this large only when many people want the same seat. Buyers who want different seats share less.
+
+### 1,000 people opening the same seat map
+
+`npm run load:seat-maps` on the same laptop, with an event of 1,000 seats, one API process and 10 database connections. Everyone opens the live map at the same moment and keeps it open while 20 seats are booked. Every row is a single run after a warm-up.
+
+| Reads of the seats | People | Failed | Map shown, 95% within | Reads | API processor time | Changes shown, 95% within | Changes lost |
+|---|---|---|---|---|---|---|---|
+| One for each person | 500 | 0 | 6.1 s | 500 | 9.6 s | 25 ms | 0 |
+| One for each person | 1,000 | 3 | 12.1 s | 1,000 | 17.8 s | 37 ms | 0 |
+| Shared | 500 | 0 | 0.7 s | 3 | 1.6 s | 26 ms | 0 |
+| Shared | 1,000 | 0 | 1.4 s | 3 | 2.5 s | 39 ms | 0 |
+
+- **Reading and converting the seats was the work, not sending them.** With shared reads, the map appeared almost 9 times as fast for 1,000 people.
+- **The 3 failures** had waited 10 seconds for a free database connection. The API answered them with a 500. It now says `BUSY` (503) in this case, and the web app asks again by itself.
+- **One map with 1,000 seats is 154 KB**, and it is sent uncompressed.
+
+More than 1,000 people were not tested.
 
 ### Row locks compared with optimistic locking
 

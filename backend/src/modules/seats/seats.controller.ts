@@ -1,7 +1,6 @@
 import type { Request, Response } from "express";
 import { openEventStream } from "../../lib/event-stream.js";
-import { sendSuccess } from "../../lib/response.js";
-import type { SeatDTO } from "./seats.dto.js";
+import { sendSuccessJson } from "../../lib/response.js";
 import { seatsService } from "./seats.service.js";
 import { seatUpdates } from "./seats.updates.js";
 
@@ -10,7 +9,8 @@ type IdRequest = Request<{ id: string }>;
 export class SeatsController {
   /** GET /api/events/:id/seats */
   listForEvent = async (req: IdRequest, res: Response): Promise<void> => {
-    sendSuccess<SeatDTO[]>(res, await seatsService.listForEvent(req.params.id));
+    const { seatsJson } = await seatsService.findSeatMap(req.params.id);
+    sendSuccessJson(res, seatsJson);
   };
 
   /** GET /api/events/:id/seats/stream: every seat once, and then each change as it happens. */
@@ -26,12 +26,12 @@ export class SeatsController {
     const stopListening = seatUpdates.subscribe(eventId, (json) => handleChanges(json));
     res.on("close", stopListening);
 
-    const seats = await seatsService.listForEvent(eventId);
+    const { snapshotJson } = await seatsService.findSeatMap(eventId);
     if (res.destroyed) return;
 
     const stream = openEventStream(res);
     // The browser's clock can be wrong, and it needs the time to count down holds
-    stream.send("snapshot", { serverTime: new Date(), seats });
+    stream.sendJson("snapshot", snapshotJson);
     for (const json of missed) stream.sendJson("changes", json);
     handleChanges = (json) => stream.sendJson("changes", json);
   };

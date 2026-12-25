@@ -23,8 +23,7 @@ new Gauge({
 });
 
 export interface EventStream {
-  send: (event: string, data: unknown) => void;
-  /** For data that is already JSON. */
+  /** The data is JSON already, because many people get the same message. */
   sendJson: (event: string, json: string) => void;
 }
 
@@ -53,7 +52,7 @@ export function openEventStream(res: Response): EventStream {
     res.write(`event: ${event}\ndata: ${json}\n\n`);
   }
 
-  return { sendJson, send: (event, data) => sendJson(event, JSON.stringify(data)) };
+  return { sendJson };
 }
 
 /** Streams never end by themselves, so without this the server could not shut down. */
