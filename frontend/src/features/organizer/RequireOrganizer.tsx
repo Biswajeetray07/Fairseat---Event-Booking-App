@@ -14,6 +14,7 @@ export function RequireOrganizer() {
     <Container className="pt-6">
       <StateMessage
         icon={LockIcon}
+        figure="padlock"
         title="This area is for organizers"
         description="Your account is for buying tickets. You can become an organizer on your account page, and keep all your tickets."
         action={<ButtonLink to="/account#organizer">Go to your account</ButtonLink>}

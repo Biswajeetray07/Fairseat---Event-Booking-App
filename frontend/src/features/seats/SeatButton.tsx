@@ -43,8 +43,9 @@ export const SeatButton = memo(function SeatButton({
       onClick={onToggle && (() => onToggle(id))}
       onFocus={() => onFocus(id)}
       className={cn(
-        "group rounded-md transition-transform",
-        onToggle ? "cursor-pointer active:scale-95" : "cursor-not-allowed",
+        "group rounded-lg transition-transform duration-150",
+        onToggle ? "cursor-pointer active:scale-90" : "cursor-not-allowed",
+        look === "selected" && "animate-seat-pop motion-reduce:animate-none",
       )}
     >
       <SeatMark look={look} />

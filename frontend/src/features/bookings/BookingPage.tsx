@@ -78,7 +78,7 @@ function BookingContent({ booking, hasJustPaid }: { booking: Booking; hasJustPai
               <p
                 role="timer"
                 aria-label="Time left to pay"
-                className="heading-2 md:heading-1 tabular-nums"
+                className="heading-1 md:display-1 tabular-nums"
               >
                 {formatCountdown(Date.parse(booking.expiresAt) - now)}
               </p>

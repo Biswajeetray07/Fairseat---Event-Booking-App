@@ -1,4 +1,5 @@
 import { Container } from "../../../components/ui/Container";
+import { FigureFrame } from "../../../components/ui/Figure";
 import { Reveal } from "../../../components/ui/Reveal";
 
 const STEPS = [
@@ -29,6 +30,10 @@ export function HowItWorks() {
             <p className="body-3 text-ink-secondary">
               Three steps, and you always know where you stand.
             </p>
+            {/* A block of seats that rises where the pointer is, or as the page scrolls */}
+            <div className="hidden md:block">
+              <FigureFrame name="terrain" />
+            </div>
           </div>
           <ol className="flex flex-col gap-2 md:col-span-7">
             {STEPS.map(({ title, description }, index) => (

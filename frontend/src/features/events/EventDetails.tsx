@@ -66,7 +66,7 @@ export function EventDetails({ event, sale }: { event: EventDetail; sale: SaleSt
           <img
             src={event.posterUrl}
             alt={`Poster of ${event.title}`}
-            className="aspect-video w-full rounded-2xl border border-line object-cover lg:col-span-5"
+            className="aspect-video w-full rounded-2xl border border-line object-cover shadow-soft lg:col-span-5"
           />
         )}
       </div>
@@ -75,7 +75,7 @@ export function EventDetails({ event, sale }: { event: EventDetail; sale: SaleSt
         {event.priceTiers.map((tier) => (
           <li
             key={tier.id}
-            className="flex items-baseline gap-2 rounded-xl border border-line px-3 py-2"
+            className="flex items-baseline gap-2 rounded-full border border-line bg-surface px-4 py-2 shadow-xs"
           >
             <span className="body-5">{tier.name}</span>
             <span className="body-4 tabular-nums">{formatMoney(tier.price, tier.currency)}</span>

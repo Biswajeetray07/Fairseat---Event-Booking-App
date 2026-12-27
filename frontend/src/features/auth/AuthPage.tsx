@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Container } from "../../components/ui/Container";
+import { FigureFrame } from "../../components/ui/Figure";
 import { Skeleton } from "../../components/ui/Skeleton";
 
 interface AuthPageProps {
@@ -16,6 +17,7 @@ export function AuthPage({ title, description, children, footer }: AuthPageProps
     <Container className="pt-6">
       <div className="mx-auto flex max-w-md flex-col gap-8">
         <header className="flex flex-col gap-3">
+          <FigureFrame name="padlock" />
           <h1 className="heading-4">{title}</h1>
           <p className="body-3 text-ink-secondary">{description}</p>
         </header>

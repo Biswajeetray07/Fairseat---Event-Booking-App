@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/Button";
 import { ButtonLink } from "../../components/ui/ButtonLink";
 import { ConfirmButton } from "../../components/ui/ConfirmButton";
 import { Container } from "../../components/ui/Container";
+import { FigureFrame } from "../../components/ui/Figure";
 import { FormMessage } from "../../components/ui/FormMessage";
 import { Skeleton } from "../../components/ui/Skeleton";
 import { StateMessage } from "../../components/ui/StateMessage";
@@ -95,13 +96,15 @@ function WaitingRoomContent({ event }: { event: EventDetail }) {
   return (
     <>
       <header className="flex flex-col gap-3">
+        {/* Crates that pass a gate one by one, like the line itself */}
+        <FigureFrame name="slow" />
         {figure && (
           <>
             <p className="caption-1 text-ink-secondary">{figure.label}</p>
             <p
               role={figure.isTimer ? "timer" : undefined}
               aria-label={figure.isTimer ? figure.label : undefined}
-              className="heading-2 md:heading-1 tabular-nums"
+              className="heading-1 md:display-1 tabular-nums"
             >
               {figure.value}
             </p>

@@ -13,7 +13,7 @@ interface MobileHoldBarProps {
 /** Keeps the total and the main button in reach on small screens, where the panel is far down. */
 export function MobileHoldBar({ seatCount, totalLabel, notice, button }: MobileHoldBarProps) {
   return (
-    <div className="fixed inset-x-4 bottom-4 z-30 flex flex-col gap-2 rounded-2xl border border-line bg-surface/90 py-2 pr-2 pl-4 backdrop-blur-md lg:hidden">
+    <div className="fixed inset-x-4 bottom-4 z-30 flex flex-col gap-2 glass rounded-2xl border border-line py-2 pr-2 pl-4 shadow-lift lg:hidden">
       {/* Screen readers already hear it from the panel */}
       {notice && (
         <p aria-hidden="true" className="caption-2 pt-1 pr-2 text-ink">

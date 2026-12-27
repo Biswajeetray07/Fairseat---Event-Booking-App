@@ -9,7 +9,7 @@ export function BookingSummary({ booking }: { booking: Booking }) {
   return (
     <section
       aria-label="Booking details"
-      className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6"
+      className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-4 shadow-soft md:p-6"
     >
       <div className="flex flex-col gap-2">
         <h2 className="title-1">{event.title}</h2>

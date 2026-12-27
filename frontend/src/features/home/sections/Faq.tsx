@@ -79,7 +79,7 @@ export function Faq() {
                   <CaretDownIcon
                     size={16}
                     aria-hidden="true"
-                    className="shrink-0 text-ink-tertiary transition-transform duration-500 group-open:rotate-180"
+                    className="shrink-0 text-ink-tertiary transition-transform duration-250 group-open:rotate-180"
                   />
                 </summary>
                 <p className="body-3 px-4 pb-4 text-ink-secondary">{answer}</p>

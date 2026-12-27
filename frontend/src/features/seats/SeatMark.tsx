@@ -10,7 +10,7 @@ const LOOKS: Record<SeatLook, { icon?: Icon; className: string }> = {
     className:
       "border border-line-control bg-surface group-hover:border-ink group-hover:bg-surface-muted",
   },
-  selected: { icon: CheckIcon, className: "bg-accent text-ink-inverted" },
+  selected: { icon: CheckIcon, className: "bg-accent text-ink-inverted shadow-xs" },
   "own-hold": {
     icon: ClockIcon,
     className: "border-2 border-accent bg-accent-subtle text-accent",
@@ -26,7 +26,7 @@ export function SeatMark({ look }: { look: SeatLook }) {
   return (
     <span
       className={cn(
-        "flex size-7 shrink-0 items-center justify-center rounded-md transition-colors",
+        "flex size-7 shrink-0 items-center justify-center rounded-lg transition-colors duration-150",
         className,
       )}
     >

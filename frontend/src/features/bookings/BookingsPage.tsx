@@ -43,6 +43,7 @@ function BookingList() {
     return (
       <StateMessage
         icon={TicketIcon}
+        figure="basket"
         title="You have no bookings yet"
         description="Seats you hold or buy show up here, together with any refunds."
         action={<ButtonLink to="/events">Browse events</ButtonLink>}

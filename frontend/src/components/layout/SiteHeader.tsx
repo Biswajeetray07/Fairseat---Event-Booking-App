@@ -82,7 +82,7 @@ export function SiteHeader() {
   return (
     <header>
       <div className="pointer-events-none fixed inset-x-0 top-4 z-50 flex justify-center px-4">
-        <div className="pointer-events-auto flex items-center gap-8 rounded-2xl border border-line bg-surface/80 p-2 backdrop-blur-md md:gap-4">
+        <div className="glass pointer-events-auto flex items-center gap-8 rounded-2xl border border-line p-2 shadow-soft md:gap-4">
           <Logo onClick={closeMenu} />
           <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
             {links.map((link) => (

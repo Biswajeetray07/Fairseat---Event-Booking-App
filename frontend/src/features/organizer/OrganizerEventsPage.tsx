@@ -19,7 +19,7 @@ import type { OwnEvent } from "./organizer.types";
 
 function OwnEventRow({ event }: { event: OwnEvent }) {
   return (
-    <article className="relative flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:bg-surface-subtle has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-accent sm:flex-row sm:items-center sm:justify-between sm:p-6">
+    <article className="relative flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 transition duration-250 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-lift motion-reduce:hover:translate-y-0 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-accent sm:flex-row sm:items-center sm:justify-between sm:p-6">
       <div className="flex min-w-0 flex-col gap-2">
         <h2 className="title-1">
           <Link
@@ -79,6 +79,7 @@ function OwnEventList() {
     return (
       <StateMessage
         icon={CalendarPlusIcon}
+        figure="plot"
         title="You have no events yet"
         description="Create your first one. It starts as a draft that only you can see, and you publish it when it is ready."
         action={<ButtonLink to="/organizer/events/new">Create an event</ButtonLink>}

@@ -10,7 +10,7 @@ export function BookingRow({ booking, now }: { booking: Booking; now: number }) 
   const { text, tone } = statusLabel(booking, now);
 
   return (
-    <article className="relative flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:bg-surface-subtle has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-accent sm:flex-row sm:items-center sm:justify-between sm:p-6">
+    <article className="relative flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 transition duration-250 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-lift motion-reduce:hover:translate-y-0 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-accent sm:flex-row sm:items-center sm:justify-between sm:p-6">
       <div className="flex min-w-0 flex-col gap-2">
         <h2 className="title-1">
           <Link

@@ -128,6 +128,7 @@ function TicketList() {
     return (
       <StateMessage
         icon={TicketIcon}
+        figure="drawer"
         title="You have no tickets yet"
         description="A ticket appears here for every seat, as soon as the payment for it is confirmed."
         action={<ButtonLink to="/events">Browse events</ButtonLink>}

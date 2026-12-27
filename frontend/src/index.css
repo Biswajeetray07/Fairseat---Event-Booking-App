@@ -5,34 +5,51 @@
  *
  * Spacing uses only these steps of Tailwind's scale: 0, 0.5, 1, 2, 3, 4, 6, 8, 10, 12, 16, 20
  * and 24 (so 0 to 96px). Backgrounds are flat, and text is never italic.
+ *
+ * Depth comes from soft shadows, and only on things that float above the page or can be picked
+ * up: the header, the seat map on the home page, tickets and buttons. Cards that just sit there
+ * have a thin line and no shadow.
  */
 
 @theme {
   --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
 
   /* Colours are named after what they are for, so a new look only changes this list */
+  /* White stays the base. The greys lean a little towards warm, so they sit well next to it. */
   --color-surface: #ffffff;
-  --color-surface-subtle: #fafafa;
-  --color-surface-muted: #f5f5f5;
-  --color-surface-inverted: #181818;
+  --color-surface-subtle: #fbf8f6;
+  --color-surface-muted: #f5efeb;
+  /* For a few softly coloured sections */
+  --color-surface-tint: #fff1ec;
+  /* Deep plum, for the dark blocks */
+  --color-surface-inverted: #2a0f3a;
 
-  --color-line: #e5e5e5;
-  --color-line-strong: #d4d4d4;
+  --color-line: #ede4de;
+  --color-line-strong: #dccfc6;
   /* Darker, because the edge of a form field must be easy to see */
-  --color-line-control: #8c8c8c;
+  --color-line-control: #94837a;
 
-  --color-ink: #0a0a0a;
-  --color-ink-secondary: #525252;
-  --color-ink-tertiary: #737373;
+  --color-ink: #1f1210;
+  --color-ink-secondary: #5c4a45;
+  --color-ink-tertiary: #7d6a64;
   --color-ink-inverted: #ffffff;
-  --color-ink-inverted-secondary: #a3a3a3;
+  --color-ink-inverted-secondary: #dcc3de;
 
-  --color-action: #0a0a0a;
-  --color-action-hover: #262626;
+  /* Coral red, like the sky at sunset: the main buttons, links, focus rings and the buyer's seats */
+  --color-action: #d9352b;
+  --color-action-hover: #b82a22;
+  --color-accent: #d9352b;
+  --color-accent-subtle: #ffe4dc;
+  /* Warm amber, the highlight on the dark blocks. Too light to be text on white. */
+  --color-glow: #ffb35c;
 
-  /* The one accent colour: links, focus rings and the buyer's own seats */
-  --color-accent: #5b5bd6;
-  --color-accent-subtle: #eeeefb;
+  /* The lines of the drawings, from strong to faint, on light and on dark */
+  --color-figure-edge: #f08a7c;
+  --color-figure-mid: #f6c2b8;
+  --color-figure-lo: #fbe3dd;
+  --color-figure-edge-inverted: #ff7a8a;
+  --color-figure-mid-inverted: #7a3a86;
+  --color-figure-lo-inverted: #45205a;
 
   --color-danger: #b91c1c;
   --color-danger-subtle: #fef2f2;
@@ -41,19 +58,42 @@
   --color-warning: #b45309;
   --color-warning-subtle: #fffbeb;
 
+  /* Shadows have two layers: a tight one that grounds the edge, and a wide one for the air below */
+  /* The shadows take the colour of the dark blocks, not grey, which keeps them clean */
+  --shadow-xs: 0 1px 2px color-mix(in srgb, var(--color-surface-inverted) 6%, transparent);
+  --shadow-soft:
+    0 1px 2px color-mix(in srgb, var(--color-surface-inverted) 4%, transparent),
+    0 4px 16px color-mix(in srgb, var(--color-surface-inverted) 6%, transparent);
+  --shadow-lift:
+    0 2px 4px color-mix(in srgb, var(--color-surface-inverted) 5%, transparent),
+    0 12px 32px color-mix(in srgb, var(--color-surface-inverted) 10%, transparent);
+  --shadow-float:
+    0 4px 8px color-mix(in srgb, var(--color-surface-inverted) 4%, transparent),
+    0 24px 64px color-mix(in srgb, var(--color-surface-inverted) 14%, transparent);
+  /* The main button catches a little light on its top edge, and glows in its own colour below */
+  --shadow-button:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    0 1px 2px color-mix(in srgb, var(--color-surface-inverted) 20%, transparent),
+    0 6px 16px color-mix(in srgb, var(--color-action) 28%, transparent);
+
   /* Movement slows down as it arrives. Every transition uses this curve by default. */
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
   --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
-  --default-transition-duration: 300ms;
+  /* Short, so the page answers a pointer at once. Longer movements set their own time. */
+  --default-transition-duration: 200ms;
 
-  --animate-rise-in: rise-in 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-rise-in: rise-in 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-fade-in: fade-in 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* A seat answers the moment it is picked */
+  --animate-seat-pop: seat-pop 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  /* For something small that appears in place, such as a question below a button */
+  --animate-settle: settle 250ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-skeleton: skeleton 1200ms cubic-bezier(0.22, 1, 0.36, 1) infinite alternate;
 
   @keyframes rise-in {
     from {
       opacity: 0;
-      transform: translateY(24px);
+      transform: translateY(16px);
     }
     to {
       opacity: 1;
@@ -70,6 +110,26 @@
     }
   }
 
+  @keyframes seat-pop {
+    from {
+      transform: scale(0.85);
+    }
+    to {
+      transform: scale(1);
+    }
+  }
+
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
   @keyframes skeleton {
     from {
       opacity: 1;
@@ -81,8 +141,53 @@
 }
 
 @layer base {
+  /* A wide element can never make the whole page scroll sideways */
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  html {
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
   body {
     @apply bg-surface font-sans text-ink antialiased;
+    text-rendering: optimizeLegibility;
+    caret-color: var(--color-accent);
+  }
+
+  ::selection {
+    background: var(--color-accent-subtle);
+    color: var(--color-ink);
+  }
+
+  /*
+   * An answer in the questions list opens smoothly where the browser can do it. Elsewhere it
+   * opens at once, as before.
+   */
+  @supports (interpolate-size: allow-keywords) {
+    :root {
+      interpolate-size: allow-keywords;
+    }
+
+    details::details-content {
+      block-size: 0;
+      overflow-y: clip;
+      transition:
+        block-size 250ms var(--ease-soft),
+        content-visibility 250ms allow-discrete;
+    }
+
+    details[open]::details-content {
+      block-size: auto;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      details::details-content {
+        transition: none;
+      }
+    }
   }
 
   /* No single word alone on the last line */
@@ -112,30 +217,34 @@
  * Body: running text. Button: text in buttons. Caption: small print, badges and hints.
  */
 
+/* Large letters look too far apart and their lines too loose, so both tighten as the size grows */
+@utility display-1 {
+  @apply text-7xl leading-none font-semibold tracking-[-0.04em];
+}
 @utility heading-1 {
-  @apply text-6xl font-semibold;
+  @apply text-6xl leading-[1.04] font-semibold tracking-[-0.035em];
 }
 @utility heading-2 {
-  @apply text-5xl font-semibold;
+  @apply text-5xl leading-[1.06] font-semibold tracking-[-0.03em];
 }
 @utility heading-3 {
-  @apply text-4xl font-semibold;
+  @apply text-4xl leading-[1.1] font-semibold tracking-[-0.025em];
 }
 @utility heading-4 {
-  @apply text-3xl font-semibold;
+  @apply text-3xl leading-[1.15] font-semibold tracking-[-0.02em];
 }
 @utility heading-5 {
-  @apply text-2xl font-semibold;
+  @apply text-2xl leading-[1.2] font-semibold tracking-[-0.015em];
 }
 @utility heading-6 {
-  @apply text-xl font-semibold;
+  @apply text-xl leading-[1.3] font-semibold tracking-[-0.01em];
 }
 
 @utility title-1 {
-  @apply text-xl font-medium;
+  @apply text-xl font-medium tracking-[-0.01em];
 }
 @utility title-2 {
-  @apply text-lg font-medium;
+  @apply text-lg font-medium tracking-[-0.005em];
 }
 @utility title-3 {
   @apply text-base font-medium;
@@ -154,7 +263,7 @@
   @apply text-base font-medium;
 }
 @utility body-3 {
-  @apply text-base font-normal;
+  @apply text-base leading-[1.6] font-normal;
 }
 @utility body-4 {
   @apply text-sm font-semibold;
@@ -163,20 +272,20 @@
   @apply text-sm font-medium;
 }
 @utility body-6 {
-  @apply text-sm font-normal;
+  @apply text-sm leading-[1.55] font-normal;
 }
 
 @utility button-lg {
-  @apply text-lg font-semibold;
+  @apply text-lg font-medium tracking-[-0.01em];
 }
 @utility button-md {
-  @apply text-base font-semibold;
+  @apply text-base font-medium tracking-[-0.01em];
 }
 @utility button-sm {
-  @apply text-sm font-semibold;
+  @apply text-sm font-medium;
 }
 @utility button-xsm {
-  @apply text-xs font-semibold;
+  @apply text-xs font-medium;
 }
 
 @utility caption-1 {
@@ -193,4 +302,127 @@
 }
 @utility caption-5 {
   @apply text-xs font-normal;
+}
+
+/*
+ * Frosted glass, for the few things that float above the page while it scrolls below them.
+ * Visitors who asked their device for less transparency or more contrast get a solid surface.
+ */
+@utility glass {
+  background-color: color-mix(in oklab, var(--color-surface) 78%, transparent);
+  backdrop-filter: blur(20px) saturate(180%);
+
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    background-color: var(--color-surface);
+    backdrop-filter: none;
+  }
+}
+
+/*
+ * A ticket is two parts, and where they meet a round notch is punched out of each side, like
+ * the tear line of a paper ticket. The shadow follows that shape, so it is set on the whole
+ * ticket and not on the parts.
+ */
+@utility ticket {
+  filter: drop-shadow(0 2px 4px color-mix(in srgb, var(--color-surface-inverted) 6%, transparent))
+    drop-shadow(0 16px 32px color-mix(in srgb, var(--color-surface-inverted) 14%, transparent));
+}
+@utility ticket-top {
+  mask:
+    radial-gradient(circle 12px at 0 100%, #0000 11.5px, #000 12px),
+    radial-gradient(circle 12px at 100% 100%, #0000 11.5px, #000 12px);
+  mask-composite: intersect;
+}
+@utility ticket-bottom {
+  mask:
+    radial-gradient(circle 12px at 0 0, #0000 11.5px, #000 12px),
+    radial-gradient(circle 12px at 100% 0, #0000 11.5px, #000 12px);
+  mask-composite: intersect;
+}
+
+/*
+ * The line drawings take their colours from where they sit. "plate" must be the colour of the
+ * background behind the drawing, because the drawing fills its shapes with it.
+ */
+@utility figure-light {
+  --hairline-plate: var(--color-surface);
+  --hairline-hi: var(--color-accent);
+  --hairline-edge: var(--color-figure-edge);
+  --hairline-mid: var(--color-figure-mid);
+  --hairline-lo: var(--color-figure-lo);
+  --hairline-stroke: 1.1;
+}
+@utility figure-subtle {
+  --hairline-plate: var(--color-surface-subtle);
+  --hairline-hi: var(--color-accent);
+  --hairline-edge: var(--color-figure-edge);
+  --hairline-mid: var(--color-figure-mid);
+  --hairline-lo: var(--color-figure-lo);
+  --hairline-stroke: 1.1;
+}
+@utility figure-tint {
+  --hairline-plate: var(--color-surface-tint);
+  --hairline-hi: var(--color-accent);
+  --hairline-edge: var(--color-figure-edge);
+  --hairline-mid: var(--color-figure-mid);
+  --hairline-lo: var(--color-figure-lo);
+  --hairline-stroke: 1.1;
+}
+@utility figure-dark {
+  --hairline-plate: var(--color-surface-inverted);
+  --hairline-hi: var(--color-glow);
+  --hairline-edge: var(--color-figure-edge-inverted);
+  --hairline-mid: var(--color-figure-mid-inverted);
+  --hairline-lo: var(--color-figure-lo-inverted);
+  --hairline-stroke: 1.1;
+}
+
+/* Warm light that falls into a dark block from its top right corner, like a stage light */
+@utility dark-glow {
+  background-image: radial-gradient(
+    90% 120% at 100% 0%,
+    color-mix(in oklab, var(--color-accent) 60%, transparent),
+    transparent 60%
+  );
+}
+
+/*
+ * Two effects that follow the scrolling of the page. Browsers that cannot tie an animation to
+ * scrolling show nothing for the first, and a still element for the second.
+ */
+
+/* A thin line at the top of the screen that grows as the page is read */
+@utility scroll-progress {
+  transform: scaleX(0);
+  transform-origin: left;
+
+  @supports (animation-timeline: scroll()) {
+    animation: grow-across linear both;
+    animation-timeline: scroll(root block);
+  }
+}
+
+/* Moves a little slower than the page while it crosses the screen, which gives it depth */
+@utility scroll-drift {
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      animation: drift linear both;
+      animation-timeline: view();
+    }
+  }
+}
+
+@keyframes grow-across {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes drift {
+  from {
+    transform: translateY(24px);
+  }
+  to {
+    transform: translateY(-24px);
+  }
 }

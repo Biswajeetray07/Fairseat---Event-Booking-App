@@ -17,7 +17,7 @@ export function EventRow({ event, now }: EventRowProps) {
   const isOnSale = Date.parse(event.salesOpenAt) <= now;
 
   return (
-    <article className="relative flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 transition-colors hover:bg-surface-subtle has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-accent sm:flex-row sm:items-center sm:gap-6 sm:p-6">
+    <article className="relative flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 transition duration-250 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-lift motion-reduce:hover:translate-y-0 has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-offset-2 has-[a:focus-visible]:outline-accent sm:flex-row sm:items-center sm:gap-6 sm:p-6">
       {event.posterUrl && (
         // The title next to it says the same, so screen readers can skip the picture
         <img

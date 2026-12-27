@@ -62,6 +62,7 @@ function EventList({ filters, onClear }: EventListProps) {
       <StateMessage
         role="status"
         icon={MagnifyingGlassIcon}
+        figure="loupe"
         title="No events match your search"
         description="Check the spelling, use fewer words, or choose another category or date."
         action={
@@ -76,6 +77,7 @@ function EventList({ filters, onClear }: EventListProps) {
     return (
       <StateMessage
         icon={CalendarXIcon}
+        figure="rail"
         title="No events are coming up"
         description="New events appear here as soon as an organizer publishes them. Check back soon."
       />

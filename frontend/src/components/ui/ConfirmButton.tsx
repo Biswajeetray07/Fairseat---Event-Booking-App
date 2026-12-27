@@ -49,7 +49,7 @@ export function ConfirmButton({
     <div
       role="group"
       aria-labelledby={questionId}
-      className="flex w-full flex-col gap-3 rounded-2xl border border-line bg-surface-subtle p-4"
+      className="flex w-full animate-settle flex-col gap-3 rounded-2xl border border-line bg-surface-subtle p-4 motion-reduce:animate-fade-in"
     >
       <p id={questionId} className="body-5">
         {question}

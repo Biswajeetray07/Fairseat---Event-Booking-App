@@ -20,15 +20,15 @@ export function Proof() {
           <div className="grid gap-4 md:grid-cols-12">
             <article className="flex flex-col gap-6 rounded-2xl border border-line bg-surface-subtle p-6 md:col-span-5 md:p-8">
               <h3 className="caption-1 text-ink-tertiary">Without seat locking</h3>
-              <p className="heading-1 text-ink-tertiary tabular-nums">100</p>
+              <p className="display-1 text-ink-tertiary tabular-nums">100</p>
               <p className="body-3 text-ink-secondary">
                 buyers were all sold the same seat. Every one of them saw it as free before the
                 first booking was saved.
               </p>
             </article>
-            <article className="flex flex-col gap-6 rounded-2xl bg-surface-inverted p-6 md:col-span-7 md:p-8">
+            <article className="flex flex-col gap-6 dark-glow rounded-2xl bg-surface-inverted p-6 shadow-lift md:col-span-7 md:p-8">
               <h3 className="caption-1 text-ink-inverted-secondary">On FairSeat</h3>
-              <p className="heading-1 text-ink-inverted tabular-nums">1</p>
+              <p className="display-1 text-ink-inverted tabular-nums">1</p>
               <p className="body-3 text-ink-inverted-secondary">
                 buyer got the seat. The other 99 were told it was taken, and not a single request
                 failed.

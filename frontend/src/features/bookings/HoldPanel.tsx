@@ -53,7 +53,7 @@ export function HoldPanel({
     <aside
       id={HOLD_PANEL_ID}
       aria-labelledby="hold-panel-title"
-      className="flex scroll-mt-24 flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6 lg:sticky lg:top-24"
+      className="flex scroll-mt-24 flex-col gap-6 rounded-2xl border border-line bg-surface p-4 shadow-soft md:p-6 lg:sticky lg:top-24"
     >
       <div className="flex items-baseline justify-between gap-4">
         <h2 id="hold-panel-title" className="heading-6">
@@ -88,7 +88,7 @@ export function HoldPanel({
             {seats.map((seat) => (
               <li
                 key={seat.id}
-                className="flex items-center justify-between gap-3 rounded-xl bg-surface-subtle py-2 pr-2 pl-3"
+                className="flex animate-settle items-center justify-between gap-3 rounded-xl bg-surface-subtle py-2 pr-2 pl-3 motion-reduce:animate-fade-in"
               >
                 <div className="flex flex-col">
                   <span className="body-4">Seat {seat.name}</span>
@@ -100,7 +100,7 @@ export function HoldPanel({
                     type="button"
                     aria-label={`Remove seat ${seat.name}`}
                     onClick={() => onRemove(seat.id)}
-                    className="flex size-8 items-center justify-center rounded-sm text-ink-secondary transition-colors hover:bg-surface-muted hover:text-ink"
+                    className="flex size-8 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-surface-muted hover:text-ink"
                   >
                     <XIcon size={16} aria-hidden="true" />
                   </button>
@@ -110,7 +110,7 @@ export function HoldPanel({
           </ul>
           <div className="flex items-center justify-between gap-4">
             <span className="body-3 text-ink-secondary">Total</span>
-            <span className="body-1 tabular-nums">{totalLabel}</span>
+            <span className="heading-6 tabular-nums">{totalLabel}</span>
           </div>
         </>
       )}

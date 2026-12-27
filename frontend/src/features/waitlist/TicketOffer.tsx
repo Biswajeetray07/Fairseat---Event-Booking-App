@@ -34,7 +34,7 @@ export function TicketOffer({ eventId, offer, serverNow }: TicketOfferProps) {
   return (
     <aside
       aria-labelledby="ticket-offer-title"
-      className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6"
+      className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-4 shadow-soft md:p-6"
     >
       <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-4">

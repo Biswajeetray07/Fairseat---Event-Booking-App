@@ -30,10 +30,10 @@ export function Reveal({ children, className }: { children: ReactNode; className
     <div
       ref={ref}
       className={cn(
-        "transition-[opacity,translate] duration-700",
+        "transition-[opacity,translate] duration-600",
         isVisible
           ? "translate-y-0 opacity-100"
-          : "translate-y-8 opacity-0 motion-reduce:translate-y-0",
+          : "translate-y-4 opacity-0 motion-reduce:translate-y-0",
         className,
       )}
     >

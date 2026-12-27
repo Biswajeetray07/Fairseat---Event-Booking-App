@@ -62,7 +62,7 @@ export function SeatMap({
   return (
     <section
       aria-labelledby="seat-map-title"
-      className="flex min-w-0 flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6"
+      className="flex min-w-0 flex-col gap-6 rounded-2xl border border-line bg-surface p-4 shadow-soft md:p-6"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="seat-map-title" className="heading-6">
@@ -87,8 +87,10 @@ export function SeatMap({
               aria-pressed={option === section}
               onClick={() => setSectionIndex(index)}
               className={cn(
-                "flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors hover:bg-surface-subtle",
-                option === section ? "border-ink bg-surface-subtle" : "border-line",
+                "flex flex-col gap-1 rounded-xl border p-3 text-left transition duration-150 active:scale-[0.98]",
+                option === section
+                  ? "border-ink bg-surface shadow-soft"
+                  : "border-line hover:border-line-strong hover:bg-surface-subtle",
               )}
             >
               <span className="body-4">{option.name}</span>
@@ -114,7 +116,7 @@ export function SeatMap({
 
       {/* Wide sections scroll sideways inside this box, so the page itself never does */}
       <div className="overflow-x-auto rounded-xl bg-surface-subtle p-4">
-        <div className="mx-auto flex w-max flex-col items-center gap-6 rounded-lg bg-surface p-4">
+        <div className="mx-auto flex w-max flex-col items-center gap-6 rounded-xl bg-surface p-4 shadow-xs">
           <div className="caption-4 self-stretch rounded-full bg-surface-muted py-1 text-center text-ink-tertiary">
             Stage
           </div>

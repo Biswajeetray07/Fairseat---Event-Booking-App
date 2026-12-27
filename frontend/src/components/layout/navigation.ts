@@ -44,4 +44,4 @@ export function navigationFor({ user, isLoading }: Session): NavigationLink[] {
 
 /** How a link in the header bar looks. The page the visitor is on gets a grey background. */
 export const DESKTOP_LINK =
-  "title-4 rounded-lg px-3 py-2 whitespace-nowrap text-ink-secondary transition-colors hover:bg-surface-muted hover:text-ink aria-[current=page]:bg-surface-muted aria-[current=page]:text-ink";
+  "title-4 rounded-full px-3 py-2 whitespace-nowrap text-ink-secondary transition-colors hover:bg-surface-muted hover:text-ink aria-[current=page]:bg-surface-muted aria-[current=page]:text-ink";

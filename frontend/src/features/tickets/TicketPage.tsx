@@ -42,34 +42,34 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
   ];
 
   return (
-    <article className="flex flex-col gap-6 rounded-3xl border border-line bg-surface p-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="heading-5">{event.title}</h1>
-        <ul className="body-6 flex flex-col gap-1 text-ink-secondary">
-          <li className="flex items-center gap-2">
-            <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
-            {formatDateTime(event.startsAt, event.timeZone)}
-          </li>
-          <li className="flex items-center gap-2">
-            <MapPinIcon size={16} className="shrink-0" aria-hidden="true" />
-            {event.venue}, {event.city}
-          </li>
-        </ul>
+    <article className="ticket">
+      {/* The dark part says what the ticket is for. The light part below is what gets scanned. */}
+      <div className="ticket-top dark-glow flex flex-col gap-6 rounded-t-3xl bg-surface-inverted p-6 text-ink-inverted">
+        <div className="flex flex-col gap-2">
+          <h1 className="heading-4">{event.title}</h1>
+          <ul className="body-6 flex flex-col gap-1 text-ink-inverted-secondary">
+            <li className="flex items-center gap-2">
+              <CalendarBlankIcon size={16} className="shrink-0" aria-hidden="true" />
+              {formatDateTime(event.startsAt, event.timeZone)}
+            </li>
+            <li className="flex items-center gap-2">
+              <MapPinIcon size={16} className="shrink-0" aria-hidden="true" />
+              {event.venue}, {event.city}
+            </li>
+          </ul>
+        </div>
+
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4">
+          {facts.map(({ label, value }) => (
+            <div key={label} className="flex flex-col gap-1">
+              <dt className="caption-5 text-ink-inverted-secondary">{label}</dt>
+              <dd className="heading-6 tabular-nums">{value}</dd>
+            </div>
+          ))}
+        </dl>
       </div>
 
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {facts.map(({ label, value }) => (
-          <div key={label} className="flex flex-col gap-1 rounded-xl bg-surface-subtle p-3">
-            <dt className="caption-5 text-ink-tertiary">{label}</dt>
-            <dd className="body-1 tabular-nums">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
-      {/* Like the tear line of a paper ticket */}
-      <div aria-hidden="true" className="border-t border-dashed border-line-strong" />
-
-      <div className="flex flex-col items-center gap-4">
+      <div className="ticket-bottom flex flex-col items-center gap-4 rounded-b-3xl bg-surface px-6 pt-8 pb-6">
         {/* Always black on white, because scanners need the contrast */}
         <div className="rounded-2xl border border-line bg-white p-4">
           <QRCodeSVG

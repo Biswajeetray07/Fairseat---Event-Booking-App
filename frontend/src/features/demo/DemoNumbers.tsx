@@ -97,7 +97,7 @@ export function DemoNumbers({ demo, run, serverNow }: DemoNumbersProps) {
         />
         <Figure label="Time for the whole sale" {...runTime} isWide />
       </dl>
-      <div className="flex flex-col gap-2 rounded-2xl bg-surface-inverted p-6">
+      <div className="dark-glow flex flex-col gap-2 rounded-2xl bg-surface-inverted p-6 shadow-lift">
         <h3 className="caption-1 text-ink-inverted-secondary">Seats sold twice</h3>
         <p className="heading-3 text-ink-inverted tabular-nums">
           {stats.doubleBookings === null ? "Counting" : formatNumber(stats.doubleBookings)}

@@ -54,7 +54,7 @@ export function WaitingRoomNotice(props: WaitingRoomNoticeProps) {
   return (
     <aside
       aria-labelledby="waiting-room-notice-title"
-      className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-4 md:p-6 lg:sticky lg:top-24"
+      className="flex flex-col gap-6 rounded-2xl border border-line bg-surface p-4 shadow-soft md:p-6 lg:sticky lg:top-24"
     >
       <div className="flex flex-col gap-2">
         <h2 id="waiting-room-notice-title" className="heading-6">

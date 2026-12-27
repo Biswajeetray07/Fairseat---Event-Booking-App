@@ -29,7 +29,7 @@ function SharedTicketCard({ ticket }: { ticket: SharedTicket }) {
   ];
 
   return (
-    <article className="flex flex-col gap-6 rounded-3xl border border-line bg-surface p-6">
+    <article className="flex flex-col gap-6 rounded-3xl border border-line bg-surface p-6 shadow-lift">
       <div className="flex flex-col gap-2">
         <h2 className="heading-5">{event.title}</h2>
         <ul className="body-6 flex flex-col gap-1 text-ink-secondary">
